@@ -1,0 +1,4122 @@
+{\rtf1\ansi\ansicpg1252\cocoartf2868
+\cocoatextscaling0\cocoaplatform0{\fonttbl\f0\fswiss\fcharset0 Helvetica;}
+{\colortbl;\red255\green255\blue255;}
+{\*\expandedcolortbl;;}
+\paperw11900\paperh16840\margl1440\margr1440\vieww11520\viewh8400\viewkind0
+\pard\tx720\tx1440\tx2160\tx2880\tx3600\tx4320\tx5040\tx5760\tx6480\tx7200\tx7920\tx8640\pardirnatural\partightenfactor0
+
+\f0\fs24 \cf0 import \{ useEffect, useMemo, useState \} from "react";\
+import \{ jsPDF \} from "jspdf";\
+\
+type Ingredient = \{\
+  id: string;\
+  name: string;\
+  unit: string;\
+  rate: number;\
+\};\
+\
+type MenuMasterItem = \{\
+  id: string;\
+  name: string;\
+  price: number;\
+\};\
+\
+type Customer = \{\
+  id: string;\
+  name: string;\
+  phone: string;\
+  address: string;\
+  notes: string;\
+\};\
+\
+type RecipeLine = \{\
+  id: string;\
+  ingredientId: string;\
+  quantity: number;\
+  unit: string;\
+\};\
+\
+type SavedRecipeItem = \{\
+  id: string;\
+  ingredientId: string;\
+  ingredientName: string;\
+  masterUnit: string;\
+  quantity: number;\
+  unit: string;\
+  convertedQuantity: number;\
+  rate: number;\
+  lineCost: number;\
+\};\
+\
+type SavedRecipe = \{\
+  id: string;\
+  name: string;\
+  batchLabel: string;\
+  servings: number;\
+  notes: string;\
+  createdAt: string;\
+  updatedAt: string;\
+  miscCost: number;\
+  packagingCost: number;\
+  ingredientCost: number;\
+  subtotal: number;\
+  profitPercent: number;\
+  profitAmount: number;\
+  finalAmount: number;\
+  costPerServing: number;\
+  items: SavedRecipeItem[];\
+\};\
+\
+type Quote = \{\
+  id: string;\
+  quoteNo: string;\
+  recipeId: string;\
+  recipeName: string;\
+  batchLabel: string;\
+  baseServings: number;\
+  requestedServings: number;\
+  scaleFactor: number;\
+  customerName: string;\
+  phone: string;\
+  address: string;\
+  eventDate: string;\
+  notes: string;\
+  createdAt: string;\
+  ingredientCost: number;\
+  miscCost: number;\
+  packagingCost: number;\
+  subtotal: number;\
+  profitPercent: number;\
+  profitAmount: number;\
+  finalAmount: number;\
+\};\
+\
+type InvoiceLine = \{\
+  id: string;\
+  menuItemId: string;\
+  quantity: number;\
+\};\
+\
+type InvoiceItemSnapshot = \{\
+  id: string;\
+  menuItemId: string;\
+  name: string;\
+  price: number;\
+  quantity: number;\
+  lineTotal: number;\
+\};\
+\
+type OrderType = "Delivery" | "Pickup" | "Dine-in";\
+type PaymentStatus = "Pending" | "Paid" | "Partial";\
+\
+type Invoice = \{\
+  id: string;\
+  invoiceNo: string;\
+  customerName: string;\
+  phone: string;\
+  address: string;\
+  occasion: string;\
+  orderType: OrderType;\
+  paymentStatus: PaymentStatus;\
+  notes: string;\
+  createdAt: string;\
+  subtotal: number;\
+  discount: number;\
+  deliveryCharge: number;\
+  total: number;\
+  items: InvoiceItemSnapshot[];\
+\};\
+\
+const DELIVERY_STATUSES = [\
+  "New",\
+  "Preparing",\
+  "Out for Delivery",\
+  "Delivered",\
+  "Cancelled",\
+] as const;\
+\
+type DeliveryStatus = (typeof DELIVERY_STATUSES)[number];\
+\
+type DeliveryOrder = \{\
+  id: string;\
+  invoiceId?: string;\
+  invoiceNo?: string;\
+  customerName: string;\
+  phone: string;\
+  address: string;\
+  status: DeliveryStatus;\
+  riderName: string;\
+  eta: string;\
+  amount: number;\
+  createdAt: string;\
+  notes: string;\
+  itemsSummary: string;\
+\};\
+\
+type Expense = \{\
+  id: string;\
+  date: string;\
+  category: string;\
+  amount: number;\
+  notes: string;\
+\};\
+\
+type AppTab =\
+  | "dashboard"\
+  | "masters"\
+  | "customers"\
+  | "costing"\
+  | "quotes"\
+  | "invoice"\
+  | "delivery"\
+  | "expenses";\
+\
+type MasterTab = "ingredients" | "menu";\
+\
+type SharedDocument =\
+  | \{ type: "recipe"; data: SavedRecipe \}\
+  | \{ type: "quote"; data: Quote \};\
+\
+const BUSINESS = \{\
+  name: "Quick Box",\
+  tagline: "Flavours Delivered Fresh and Fast",\
+  whatsapp: "+91 9884716338",\
+  phone: "+91 9884716338",\
+  email: "quickbox1971gmail.com",\
+  address:\
+    "16 Kanni Amman Koil Street, Lakshmipuram, Maligai Avenue, Kolathur, Chennai 600099",\
+  deliveryAreas: "Anywhere in Chennai",\
+  workingHours: "Lunch - Order before 10 AM | Dinner - Order before 7 PM",\
+  paymentModes: "GPay / PhonePe",\
+  fssai: "FSSAI Registered Food Business Operator (FBO) \'95 License No: 22425522000043",\
+  description:\
+    "Quick Box is a home-style cloud kitchen based in Chennai specializing in authentic South Indian seafood and non-vegetarian dishes. Every dish is cooked fresh daily through pre-orders to ensure quality, taste, and hygiene.",\
+  highlights: [\
+    "Freshly cooked daily after receiving orders",\
+    "Seafood specialization with signature coastal dishes",\
+    "Authentic South Indian home-style taste",\
+    "Limited batch cooking for consistent quality",\
+    "Direct customer relationship through WhatsApp and forms",\
+    "Balanced menu across seafood, chicken, biryani and homestyle dishes",\
+  ],\
+\};\
+\
+const MASTER_UNIT_SUGGESTIONS = [\
+  "mg",\
+  "g",\
+  "kg",\
+  "ml",\
+  "L",\
+  "Litre",\
+  "tsp",\
+  "tbsp",\
+  "cup",\
+  "pcs",\
+  "Nos",\
+  "Dozen",\
+  "bunch",\
+];\
+\
+const RECIPE_UNIT_OPTIONS = ["mg", "g", "kg", "ml", "L", "tsp", "tbsp", "cup", "pcs", "nos", "bunch"];\
+const DEFAULT_RECIPE_UNIT = "kg";\
+const PROFIT_PERCENT = 30;\
+const CURRENT_MONTH = new Date().toISOString().slice(0, 7);\
+\
+const panelClass =\
+  "rounded-3xl border border-slate-200 bg-white/95 p-4 shadow-sm shadow-slate-200/70 backdrop-blur sm:p-5";\
+const inputClass =\
+  "w-full rounded-2xl border border-slate-300 bg-white px-3.5 py-3 text-[15px] text-slate-900 outline-none transition focus:border-slate-500 focus:ring-4 focus:ring-slate-200 sm:px-4";\
+const textareaClass = `$\{inputClass\} min-h-[110px] resize-y`;\
+const primaryButtonClass =\
+  "inline-flex min-h-[44px] items-center justify-center rounded-2xl bg-slate-900 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50";\
+const secondaryButtonClass =\
+  "inline-flex min-h-[44px] items-center justify-center rounded-2xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 transition hover:border-slate-400 hover:bg-slate-50";\
+const dangerButtonClass =\
+  "inline-flex min-h-[44px] items-center justify-center rounded-2xl border border-rose-200 bg-rose-50 px-4 py-2.5 text-sm font-medium text-rose-700 transition hover:bg-rose-100";\
+const mutedBadgeClass =\
+  "inline-flex items-center rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs font-medium text-slate-600";\
+\
+const deliveryStatusClasses: Record<DeliveryStatus, string> = \{\
+  New: "border-sky-200 bg-sky-50 text-sky-700",\
+  Preparing: "border-amber-200 bg-amber-50 text-amber-700",\
+  "Out for Delivery": "border-violet-200 bg-violet-50 text-violet-700",\
+  Delivered: "border-emerald-200 bg-emerald-50 text-emerald-700",\
+  Cancelled: "border-rose-200 bg-rose-50 text-rose-700",\
+\};\
+\
+const currencyFormatter = new Intl.NumberFormat("en-IN", \{\
+  style: "currency",\
+  currency: "INR",\
+  maximumFractionDigits: 2,\
+\});\
+\
+const formatCurrency = (value: number) => currencyFormatter.format(Number.isFinite(value) ? value : 0);\
+const formatDateTime = (value: string) => new Date(value).toLocaleString("en-IN");\
+const formatDate = (value: string) => (value ? new Date(value).toLocaleDateString("en-IN") : "-");\
+\
+const seedId = (prefix: string, value: string) =>\
+  `$\{prefix\}-$\{value\
+    .toLowerCase()\
+    .replace(/[^a-z0-9]+/g, "-")\
+    .replace(/(^-|-$)/g, "")\}`;\
+\
+const createId = (prefix: string) =>\
+  `$\{prefix\}-$\{Date.now().toString(36)\}-$\{Math.random().toString(36).slice(2, 8)\}`;\
+\
+const createInvoiceNumber = () =>\
+  `INV-$\{new Date().toISOString().slice(0, 10).replace(/-/g, "")\}-$\{Date.now().toString().slice(-4)\}`;\
+\
+const createQuoteNumber = () =>\
+  `QOT-$\{new Date().toISOString().slice(0, 10).replace(/-/g, "")\}-$\{Date.now().toString().slice(-4)\}`;\
+\
+const sortByName = <T extends \{ name: string \}>(items: T[]) =>\
+  [...items].sort((a, b) => a.name.localeCompare(b.name));\
+\
+const normalizeUnit = (unit: string) => unit.trim().toLowerCase();\
+\
+const convertRecipeQuantityToMasterUnit = (\
+  quantity: number,\
+  recipeUnit: string,\
+  masterUnit: string,\
+): number | null => \{\
+  if (!Number.isFinite(quantity)) \{\
+    return null;\
+  \}\
+\
+  const from = normalizeUnit(recipeUnit);\
+  const to = normalizeUnit(masterUnit);\
+\
+  if (from === to) \{\
+    return quantity;\
+  \}\
+\
+  const weightMap: Record<string, number> = \{\
+    mg: 0.000001,\
+    g: 0.001,\
+    kg: 1,\
+  \};\
+\
+  const volumeMap: Record<string, number> = \{\
+    ml: 0.001,\
+    l: 1,\
+    litre: 1,\
+    lt: 1,\
+    tsp: 0.005,\
+    tbsp: 0.015,\
+    cup: 0.24,\
+  \};\
+\
+  const countMap: Record<string, number> = \{\
+    pcs: 1,\
+    piece: 1,\
+    nos: 1,\
+    no: 1,\
+    dozen: 12,\
+    bunch: 1,\
+  \};\
+\
+  if (from in weightMap && to in weightMap) \{\
+    return (quantity * weightMap[from]) / weightMap[to];\
+  \}\
+\
+  if (from in volumeMap && to in volumeMap) \{\
+    return (quantity * volumeMap[from]) / volumeMap[to];\
+  \}\
+\
+  if (from in countMap && to in countMap) \{\
+    return (quantity * countMap[from]) / countMap[to];\
+  \}\
+\
+  return null;\
+\};\
+\
+const encodeShareData = (value: unknown) => \{\
+  const json = JSON.stringify(value);\
+  const bytes = new TextEncoder().encode(json);\
+  let binary = "";\
+  bytes.forEach((byte) => \{\
+    binary += String.fromCharCode(byte);\
+  \});\
+  return btoa(binary).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");\
+\};\
+\
+const decodeShareData = <T,>(value: string): T => \{\
+  const base64 = value.replace(/-/g, "+").replace(/_/g, "/");\
+  const padded = base64 + "=".repeat((4 - (base64.length % 4 || 4)) % 4);\
+  const binary = atob(padded);\
+  const bytes = Uint8Array.from(binary, (char) => char.charCodeAt(0));\
+  return JSON.parse(new TextDecoder().decode(bytes)) as T;\
+\};\
+\
+function usePersistentState<T>(key: string, initialValue: T) \{\
+  const [state, setState] = useState<T>(() => \{\
+    if (typeof window === "undefined") \{\
+      return initialValue;\
+    \}\
+\
+    try \{\
+      const savedValue = window.localStorage.getItem(key);\
+      return savedValue ? (JSON.parse(savedValue) as T) : initialValue;\
+    \} catch \{\
+      return initialValue;\
+    \}\
+  \});\
+\
+  useEffect(() => \{\
+    try \{\
+      window.localStorage.setItem(key, JSON.stringify(state));\
+    \} catch \{\
+      // Ignore localStorage write issues.\
+    \}\
+  \}, [key, state]);\
+\
+  return [state, setState] as const;\
+\}\
+\
+const initialIngredientRows: Array<[string, string, number]> = [\
+  ["Onion", "Kg", 35],\
+  ["Tomato", "Kg", 30],\
+  ["Ginger", "Kg", 120],\
+  ["Garlic", "Kg", 160],\
+  ["Green Chili", "Kg", 90],\
+  ["Curry Leaves", "Kg", 120],\
+  ["Coriander Leaves", "Kg", 80],\
+  ["Mint Leaves (Pudina)", "Kg", 70],\
+  ["Lemon", "Kg", 90],\
+  ["Coconut", "Kg", 55],\
+  ["Tamarind", "Kg", 160],\
+  ["Curd / Yogurt", "Litre", 60],\
+  ["Red Chili Powder", "Kg", 320],\
+  ["Turmeric Powder", "Kg", 260],\
+  ["Coriander Powder", "Kg", 220],\
+  ["Cumin Powder / Seeds (Jeera)", "Kg", 480],\
+  ["Fennel Seeds (Sombu)", "Kg", 420],\
+  ["Pepper Powder", "Kg", 700],\
+  ["Garam Masala", "Kg", 600],\
+  ["Kulambu Masala", "Kg", 380],\
+  ["Biryani Masala", "Kg", 550],\
+  ["Curry Powder", "Kg", 300],\
+  ["Chicken 65 Masala", "Kg", 450],\
+  ["Tandoori Masala", "Kg", 520],\
+  ["Black Pepper Balls", "Kg", 680],\
+  ["Cinnamon Stick (Patta)", "Kg", 780],\
+  ["Cloves (Lavangam)", "Kg", 1200],\
+  ["Cardamom (Elakai)", "Kg", 2400],\
+  ["Bay Leaf (Brinji Leaf)", "Kg", 280],\
+  ["Star Anise", "Kg", 950],\
+  ["Mace (Javitri)", "Kg", 1600],\
+  ["Nutmeg", "Kg", 900],\
+  ["Mustard Seeds", "Kg", 140],\
+  ["Fenugreek Seeds", "Kg", 180],\
+  ["Sesame Seeds", "Kg", 170],\
+  ["Cumin Seeds", "Kg", 480],\
+  ["Fennel Seeds", "Kg", 420],\
+  ["Chicken", "Kg", 240],\
+  ["Mutton", "Kg", 820],\
+  ["Nandu (Crab)", "Kg", 650],\
+  ["Prawn", "Kg", 520],\
+  ["Fish (Vanjaram)", "Kg", 720],\
+  ["Fish (Nethili)", "Kg", 320],\
+  ["Fish (Finger Cut)", "Kg", 450],\
+  ["Paneer", "Kg", 380],\
+  ["Egg", "Dozen", 75],\
+  ["Sunflower Oil", "Litre", 150],\
+  ["Gingelly Oil (Nallenai)", "Litre", 260],\
+  ["Ghee", "Litre", 620],\
+  ["Butter", "Kg", 520],\
+  ["Basmati Rice", "Kg", 110],\
+  ["Seeraga Samba Rice", "Kg", 95],\
+  ["Raw Rice", "Kg", 48],\
+  ["Toor Dal", "Kg", 165],\
+  ["Chana Dal / Bengal Gram", "Kg", 95],\
+  ["Urad Dal", "Kg", 130],\
+  ["Green Gram", "Kg", 110],\
+  ["Corn Flour", "Kg", 70],\
+  ["Maida / All-Purpose Flour", "Kg", 45],\
+  ["Rice Flour", "Kg", 42],\
+  ["Bread Crumbs", "Kg", 120],\
+  ["Egg White", "Kg", 180],\
+  ["Vinegar", "Litre", 55],\
+  ["Soy Sauce", "Litre", 90],\
+  ["Tomato Ketchup", "Litre", 110],\
+  ["Water", "Litre", 2],\
+  ["Coconut Milk", "Litre", 95],\
+  ["Lemon Juice", "Litre", 70],\
+  ["Salt", "Kg", 18],\
+  ["Sugar", "Kg", 42],\
+  ["Jaggery", "Kg", 55],\
+  ["Cashew Nut", "Kg", 820],\
+  ["Raisins", "Kg", 420],\
+  ["Food Colour", "g", 2],\
+  ["Aluminum Foil / Packaging", "Nos", 6],\
+  ["Banana Leaf / Plate", "Nos", 10],\
+  ["Potato", "Kg", 30],\
+  ["Sweet Potato", "Kg", 40],\
+  ["Spinach (Keerai mix)", "Kg", 35],\
+  ["Brinjal (Eggplant)", "Kg", 45],\
+  ["Drumstick", "Kg", 60],\
+  ["Ladies Finger (Okra)", "Kg", 50],\
+  ["Raw Banana", "Kg", 35],\
+  ["Plantain Flower", "Kg", 70],\
+  ["Plantain Stem", "Kg", 40],\
+  ["Capsicum", "Kg", 60],\
+  ["Ridge Gourd (Peer Kankai)", "Kg", 40],\
+  ["Bottle Gourd", "Kg", 30],\
+  ["French Beans", "Kg", 55],\
+  ["Broad Beans (Avarakkai)", "Kg", 60],\
+  ["Cluster Beans (Kothavarangai)", "Kg", 50],\
+  ["Green Peas", "Kg", 80],\
+  ["Field Beans (Mochai)", "Kg", 70],\
+  ["Cauliflower", "Kg", 45],\
+  ["Cabbage", "Kg", 35],\
+  ["Carrot", "Kg", 40],\
+  ["Beetroot", "Kg", 35],\
+  ["Raw Mango", "Kg", 50],\
+  ["Red Chili (Dry)", "Kg", 260],\
+  ["Cardamom", "Kg", 2400],\
+  ["Sweetless Kova", "Kg", 420],\
+  ["Milkmaid", "Kg", 190],\
+  ["Almond", "Kg", 880],\
+  ["Cashew", "Kg", 820],\
+];\
+\
+const initialMenuRows: Array<[string, number]> = [\
+  ["Mutton biryani", 295],\
+  ["Chicken biryani", 199],\
+  ["Prawn biryani", 320],\
+  ["Chicken rice with 65", 210],\
+  ["Prawn rice", 199],\
+  ["Veg pulao + paneer fry", 199],\
+  ["Veg pulao + chicken fry", 199],\
+  ["Chapathi + chicken gravy", 199],\
+  ["Idli + chicken kulambu", 199],\
+  ["Idli + prawn kulambu", 199],\
+  ["Idli + fish kulambu", 199],\
+  ["Pudina chicken kabab fry", 190],\
+  ["Pudina chicken", 190],\
+  ["Pepper chicken", 190],\
+  ["Pepper chicken masala", 190],\
+  ["Pallipalayam chicken", 190],\
+  ["Chicken uppukari", 190],\
+  ["Cashew chicken roast", 199],\
+  ["Prawn gravy", 199],\
+  ["Prawn masala", 199],\
+  ["Prawn thokku", 210],\
+  ["Prawn pepper fry", 210],\
+  ["Prawn tawa fry", 199],\
+  ["Crispy prawn fry", 259],\
+  ["Prawn fry (3 pcs)", 320],\
+  ["Fish kulambu", 299],\
+  ["Fish podimas", 190],\
+  ["Fish finger / Finger fish", 259],\
+  ["Fish fry", 65],\
+  ["Vanjaram fish fry", 190],\
+  ["Kadamba varuval", 210],\
+  ["Kadamba gravy", 199],\
+  ["Nandu gravy", 299],\
+  ["Nandu masala", 299],\
+  ["Nandu kulambu", 259],\
+  ["Veg special meal", 230],\
+];\
+\
+const initialCustomerRows: Array<[string, string, string, string]> = [\
+  ["Mr. Karthick", "9884716338", "Kolathur, Chennai", "Regular WhatsApp customer"],\
+  ["Mr. Karthick", "9840011122", "Anna Nagar, Chennai", "Corporate lunch orders"],\
+  ["Mr. Karthick", "9003033344", "Velachery, Chennai", "Family biryani orders"],\
+  ["Mrs. Revathi", "9789012345", "Perambur, Chennai", "Seafood lover"],\
+  ["Mr. Arun Kumar", "9952011223", "Madhavaram, Chennai", "Weekend order customer"],\
+];\
+\
+const INITIAL_INGREDIENTS: Ingredient[] = initialIngredientRows.map(([name, unit, rate]) => (\{\
+  id: seedId("ingredient", name),\
+  name,\
+  unit,\
+  rate,\
+\}));\
+\
+const INITIAL_MENU_ITEMS: MenuMasterItem[] = initialMenuRows.map(([name, price]) => (\{\
+  id: seedId("menu", name),\
+  name,\
+  price,\
+\}));\
+\
+const INITIAL_CUSTOMERS: Customer[] = initialCustomerRows.map(([name, phone, address, notes]) => (\{\
+  id: createId("customer-seed"),\
+  name,\
+  phone,\
+  address,\
+  notes,\
+\}));\
+\
+const appTabs: Array<\{ id: AppTab; label: string; description: string \}> = [\
+  \{ id: "dashboard", label: "Dashboard", description: "Business snapshot" \},\
+  \{ id: "masters", label: "Master Data", description: "Ingredients & menu" \},\
+  \{ id: "customers", label: "Customers", description: "Customer database" \},\
+  \{ id: "costing", label: "Recipe Costing", description: "Recipe master summary" \},\
+  \{ id: "quotes", label: "Quotes", description: "Bulk order quotation" \},\
+  \{ id: "invoice", label: "Invoice", description: "Billing & WhatsApp" \},\
+  \{ id: "delivery", label: "Delivery", description: "Order tracking" \},\
+  \{ id: "expenses", label: "Expenses", description: "Monthly profit" \},\
+];\
+\
+const parseSharedDocument = (): SharedDocument | null => \{\
+  if (typeof window === "undefined") \{\
+    return null;\
+  \}\
+\
+  try \{\
+    const params = new URLSearchParams(window.location.search);\
+    const type = params.get("shareType");\
+    const rawData = params.get("shareData");\
+\
+    if (!type || !rawData) \{\
+      return null;\
+    \}\
+\
+    if (type === "recipe") \{\
+      return \{ type, data: decodeShareData<SavedRecipe>(rawData) \};\
+    \}\
+\
+    if (type === "quote") \{\
+      return \{ type, data: decodeShareData<Quote>(rawData) \};\
+    \}\
+  \} catch \{\
+    return null;\
+  \}\
+\
+  return null;\
+\};\
+\
+export function App() \{\
+  const [tab, setTab] = useState<AppTab>("dashboard");\
+  const [masterTab, setMasterTab] = useState<MasterTab>("ingredients");\
+  const [actionMessage, setActionMessage] = useState(\
+    "Quick Box ERP is ready. All data is stored locally in this browser.",\
+  );\
+  const [sharedDocument, setSharedDocument] = useState<SharedDocument | null>(() => parseSharedDocument());\
+  const [reportMonth, setReportMonth] = useState(CURRENT_MONTH);\
+\
+  const [ingredients, setIngredients] = usePersistentState<Ingredient[]>(\
+    "quickbox-ingredients",\
+    sortByName(INITIAL_INGREDIENTS),\
+  );\
+  const [menuItems, setMenuItems] = usePersistentState<MenuMasterItem[]>(\
+    "quickbox-menu-items",\
+    sortByName(INITIAL_MENU_ITEMS),\
+  );\
+  const [customers, setCustomers] = usePersistentState<Customer[]>(\
+    "quickbox-customers",\
+    sortByName(INITIAL_CUSTOMERS),\
+  );\
+  const [recipes, setRecipes] = usePersistentState<SavedRecipe[]>("quickbox-recipes", []);\
+  const [quotes, setQuotes] = usePersistentState<Quote[]>("quickbox-quotes", []);\
+  const [invoices, setInvoices] = usePersistentState<Invoice[]>("quickbox-invoices", []);\
+  const [deliveries, setDeliveries] = usePersistentState<DeliveryOrder[]>("quickbox-deliveries", []);\
+  const [expenses, setExpenses] = usePersistentState<Expense[]>("quickbox-expenses", []);\
+\
+  const [ingredientForm, setIngredientForm] = useState(\{ id: "", name: "", unit: "Kg", rate: "" \});\
+  const [menuForm, setMenuForm] = useState(\{ id: "", name: "", price: "" \});\
+  const [customerForm, setCustomerForm] = useState(\{\
+    id: "",\
+    name: "",\
+    phone: "",\
+    address: "",\
+    notes: "",\
+  \});\
+  const [expenseForm, setExpenseForm] = useState(\{\
+    id: "",\
+    date: new Date().toISOString().slice(0, 10),\
+    category: "",\
+    amount: "",\
+    notes: "",\
+  \});\
+\
+  const [ingredientSearch, setIngredientSearch] = useState("");\
+  const [menuSearch, setMenuSearch] = useState("");\
+  const [customerSearch, setCustomerSearch] = useState("");\
+\
+  const [editingRecipeId, setEditingRecipeId] = useState("");\
+  const [recipeName, setRecipeName] = useState("");\
+  const [recipeBatchLabel, setRecipeBatchLabel] = useState("1 batch");\
+  const [recipeServings, setRecipeServings] = useState("1");\
+  const [recipeNotes, setRecipeNotes] = useState("");\
+  const [recipeMiscCost, setRecipeMiscCost] = useState("");\
+  const [recipePackagingCost, setRecipePackagingCost] = useState("");\
+  const [recipeLines, setRecipeLines] = useState<RecipeLine[]>([\
+    \{ id: createId("recipe-line"), ingredientId: "", quantity: 1, unit: DEFAULT_RECIPE_UNIT \},\
+  ]);\
+\
+  const [quoteRecipeId, setQuoteRecipeId] = useState("");\
+  const [quoteCustomerSearch, setQuoteCustomerSearch] = useState("");\
+  const [quoteCustomerName, setQuoteCustomerName] = useState("");\
+  const [quotePhone, setQuotePhone] = useState("");\
+  const [quoteAddress, setQuoteAddress] = useState("");\
+  const [quoteRequestedServings, setQuoteRequestedServings] = useState("30");\
+  const [quoteEventDate, setQuoteEventDate] = useState("");\
+  const [quoteNotes, setQuoteNotes] = useState("");\
+\
+  const [invoiceNo, setInvoiceNo] = useState(createInvoiceNumber);\
+  const [invoiceCustomerSearch, setInvoiceCustomerSearch] = useState("");\
+  const [customerName, setCustomerName] = useState("");\
+  const [customerPhone, setCustomerPhone] = useState("");\
+  const [customerAddress, setCustomerAddress] = useState("");\
+  const [occasion, setOccasion] = useState("");\
+  const [orderType, setOrderType] = useState<OrderType>("Delivery");\
+  const [paymentStatus, setPaymentStatus] = useState<PaymentStatus>("Pending");\
+  const [invoiceNotes, setInvoiceNotes] = useState("");\
+  const [invoiceDiscount, setInvoiceDiscount] = useState("0");\
+  const [invoiceDeliveryCharge, setInvoiceDeliveryCharge] = useState("0");\
+  const [invoiceLines, setInvoiceLines] = useState<InvoiceLine[]>([\
+    \{ id: createId("invoice-line"), menuItemId: "", quantity: 1 \},\
+  ]);\
+  const [previewInvoiceId, setPreviewInvoiceId] = useState("");\
+\
+  const [deliveryForm, setDeliveryForm] = useState(\{\
+    customerName: "",\
+    phone: "",\
+    address: "",\
+    amount: "",\
+    riderName: "",\
+    eta: "",\
+    notes: "",\
+  \});\
+\
+  useEffect(() => \{\
+    if (!actionMessage) \{\
+      return undefined;\
+    \}\
+\
+    const timer = window.setTimeout(() => setActionMessage(""), 3500);\
+    return () => window.clearTimeout(timer);\
+  \}, [actionMessage]);\
+\
+  useEffect(() => \{\
+    if (!sharedDocument) \{\
+      return;\
+    \}\
+\
+    setTab(sharedDocument.type === "recipe" ? "costing" : "quotes");\
+    setActionMessage(`Shared $\{sharedDocument.type\} loaded. You can preview or import it.`);\
+  \}, [sharedDocument]);\
+\
+  useEffect(() => \{\
+    const validIngredientIds = new Set(ingredients.map((ingredient) => ingredient.id));\
+    setRecipeLines((currentLines) =>\
+      currentLines.map((line) =>\
+        line.ingredientId && !validIngredientIds.has(line.ingredientId)\
+          ? \{ ...line, ingredientId: "" \}\
+          : line,\
+      ),\
+    );\
+  \}, [ingredients]);\
+\
+  useEffect(() => \{\
+    const validMenuIds = new Set(menuItems.map((item) => item.id));\
+    setInvoiceLines((currentLines) =>\
+      currentLines.map((line) =>\
+        line.menuItemId && !validMenuIds.has(line.menuItemId) ? \{ ...line, menuItemId: "" \} : line,\
+      ),\
+    );\
+  \}, [menuItems]);\
+\
+  const ingredientMap = useMemo(\
+    () => new Map(ingredients.map((ingredient) => [ingredient.id, ingredient])),\
+    [ingredients],\
+  );\
+  const menuMap = useMemo(() => new Map(menuItems.map((item) => [item.id, item])), [menuItems]);\
+\
+  const sortedRecipes = useMemo(\
+    () => [...recipes].sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()),\
+    [recipes],\
+  );\
+  const sortedQuotes = useMemo(\
+    () => [...quotes].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),\
+    [quotes],\
+  );\
+  const sortedInvoices = useMemo(\
+    () => [...invoices].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()),\
+    [invoices],\
+  );\
+  const sortedExpenses = useMemo(\
+    () => [...expenses].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()),\
+    [expenses],\
+  );\
+\
+  const filteredIngredients = useMemo(() => \{\
+    const keyword = ingredientSearch.trim().toLowerCase();\
+    if (!keyword) \{\
+      return ingredients;\
+    \}\
+\
+    return ingredients.filter(\
+      (ingredient) =>\
+        ingredient.name.toLowerCase().includes(keyword) || ingredient.unit.toLowerCase().includes(keyword),\
+    );\
+  \}, [ingredientSearch, ingredients]);\
+\
+  const filteredMenuItems = useMemo(() => \{\
+    const keyword = menuSearch.trim().toLowerCase();\
+    if (!keyword) \{\
+      return menuItems;\
+    \}\
+\
+    return menuItems.filter((item) => item.name.toLowerCase().includes(keyword));\
+  \}, [menuItems, menuSearch]);\
+\
+  const filteredCustomers = useMemo(() => \{\
+    const keyword = customerSearch.trim().toLowerCase();\
+    if (!keyword) \{\
+      return customers;\
+    \}\
+\
+    return customers.filter(\
+      (customer) =>\
+        customer.name.toLowerCase().includes(keyword) ||\
+        customer.phone.toLowerCase().includes(keyword) ||\
+        customer.address.toLowerCase().includes(keyword),\
+    );\
+  \}, [customerSearch, customers]);\
+\
+  const invoiceCustomerMatches = useMemo(() => \{\
+    const keyword = invoiceCustomerSearch.trim().toLowerCase();\
+    if (!keyword) \{\
+      return customers;\
+    \}\
+\
+    return customers.filter(\
+      (customer) =>\
+        customer.name.toLowerCase().includes(keyword) ||\
+        customer.phone.toLowerCase().includes(keyword) ||\
+        customer.address.toLowerCase().includes(keyword),\
+    );\
+  \}, [invoiceCustomerSearch, customers]);\
+\
+  const quoteCustomerMatches = useMemo(() => \{\
+    const keyword = quoteCustomerSearch.trim().toLowerCase();\
+    if (!keyword) \{\
+      return customers;\
+    \}\
+\
+    return customers.filter(\
+      (customer) =>\
+        customer.name.toLowerCase().includes(keyword) ||\
+        customer.phone.toLowerCase().includes(keyword) ||\
+        customer.address.toLowerCase().includes(keyword),\
+    );\
+  \}, [quoteCustomerSearch, customers]);\
+\
+  const computedRecipeLines = useMemo(() => \{\
+    return recipeLines.map((line) => \{\
+      const ingredient = ingredientMap.get(line.ingredientId);\
+      const quantity = Number.isFinite(line.quantity) ? line.quantity : 0;\
+      const convertedQuantity = ingredient\
+        ? convertRecipeQuantityToMasterUnit(quantity, line.unit, ingredient.unit)\
+        : null;\
+      const rate = ingredient?.rate ?? 0;\
+      const lineCost = convertedQuantity === null ? 0 : convertedQuantity * rate;\
+\
+      return \{\
+        ...line,\
+        ingredient,\
+        convertedQuantity,\
+        rate,\
+        lineCost,\
+      \};\
+    \});\
+  \}, [ingredientMap, recipeLines]);\
+\
+  const validRecipeItems = computedRecipeLines\
+    .filter((line) => line.ingredient && line.quantity > 0 && line.convertedQuantity !== null)\
+    .map((line) => (\{\
+      id: line.id,\
+      ingredientId: line.ingredientId,\
+      ingredientName: line.ingredient?.name ?? "",\
+      masterUnit: line.ingredient?.unit ?? "",\
+      quantity: line.quantity,\
+      unit: line.unit,\
+      convertedQuantity: line.convertedQuantity ?? 0,\
+      rate: line.rate,\
+      lineCost: line.lineCost,\
+    \}));\
+\
+  const recipeIngredientCost = validRecipeItems.reduce((total, item) => total + item.lineCost, 0);\
+  const recipeMiscValue = Math.max(0, Number(recipeMiscCost) || 0);\
+  const recipePackagingValue = Math.max(0, Number(recipePackagingCost) || 0);\
+  const recipeSubtotal = recipeIngredientCost + recipeMiscValue + recipePackagingValue;\
+  const recipeProfitAmount = (recipeSubtotal * PROFIT_PERCENT) / 100;\
+  const recipeFinalAmount = recipeSubtotal + recipeProfitAmount;\
+  const recipeServingsValue = Math.max(1, Number(recipeServings) || 1);\
+  const recipeCostPerServing = recipeFinalAmount / recipeServingsValue;\
+\
+  const selectedQuoteRecipe = useMemo(\
+    () => recipes.find((recipe) => recipe.id === quoteRecipeId) ?? null,\
+    [quoteRecipeId, recipes],\
+  );\
+  const quoteRequestedServingsValue = Math.max(0, Number(quoteRequestedServings) || 0);\
+  const quoteScaleFactor = selectedQuoteRecipe\
+    ? quoteRequestedServingsValue / Math.max(1, selectedQuoteRecipe.servings)\
+    : 0;\
+  const quoteIngredientCost = selectedQuoteRecipe ? selectedQuoteRecipe.ingredientCost * quoteScaleFactor : 0;\
+  const quoteMiscCost = selectedQuoteRecipe ? selectedQuoteRecipe.miscCost * quoteScaleFactor : 0;\
+  const quotePackagingCost = selectedQuoteRecipe ? selectedQuoteRecipe.packagingCost * quoteScaleFactor : 0;\
+  const quoteSubtotal = quoteIngredientCost + quoteMiscCost + quotePackagingCost;\
+  const quoteProfitAmount = (quoteSubtotal * PROFIT_PERCENT) / 100;\
+  const quoteFinalAmount = quoteSubtotal + quoteProfitAmount;\
+\
+  const resolvedInvoiceLines = useMemo(() => \{\
+    return invoiceLines.map((line) => \{\
+      const menuItem = menuMap.get(line.menuItemId);\
+      const quantity = Number.isFinite(line.quantity) ? line.quantity : 0;\
+      const price = menuItem?.price ?? 0;\
+      const lineTotal = quantity * price;\
+\
+      return \{\
+        ...line,\
+        menuItem,\
+        price,\
+        lineTotal,\
+      \};\
+    \});\
+  \}, [invoiceLines, menuMap]);\
+\
+  const validInvoiceItems = resolvedInvoiceLines\
+    .filter((line) => line.menuItem && line.quantity > 0)\
+    .map((line) => (\{\
+      id: line.id,\
+      menuItemId: line.menuItemId,\
+      name: line.menuItem?.name ?? "",\
+      price: line.price,\
+      quantity: line.quantity,\
+      lineTotal: line.lineTotal,\
+    \}));\
+\
+  const invoiceSubtotal = validInvoiceItems.reduce((total, item) => total + item.lineTotal, 0);\
+  const invoiceDiscountValue = Math.max(0, Number(invoiceDiscount) || 0);\
+  const invoiceDeliveryChargeValue = Math.max(0, Number(invoiceDeliveryCharge) || 0);\
+  const invoiceTotal = Math.max(0, invoiceSubtotal - invoiceDiscountValue) + invoiceDeliveryChargeValue;\
+\
+  const liveInvoicePreview: Invoice = useMemo(\
+    () => (\{\
+      id: "preview",\
+      invoiceNo,\
+      customerName: customerName.trim() || "Walk-in Customer",\
+      phone: customerPhone.trim(),\
+      address: customerAddress.trim(),\
+      occasion: occasion.trim(),\
+      orderType,\
+      paymentStatus,\
+      notes: invoiceNotes.trim(),\
+      createdAt: new Date().toISOString(),\
+      subtotal: invoiceSubtotal,\
+      discount: invoiceDiscountValue,\
+      deliveryCharge: invoiceDeliveryChargeValue,\
+      total: invoiceTotal,\
+      items: validInvoiceItems,\
+    \}),\
+    [\
+      customerAddress,\
+      customerName,\
+      customerPhone,\
+      invoiceDeliveryChargeValue,\
+      invoiceDiscountValue,\
+      invoiceNo,\
+      invoiceNotes,\
+      invoiceSubtotal,\
+      invoiceTotal,\
+      occasion,\
+      orderType,\
+      paymentStatus,\
+      validInvoiceItems,\
+    ],\
+  );\
+\
+  const selectedPreviewInvoice = sortedInvoices.find((invoice) => invoice.id === previewInvoiceId) ?? null;\
+  const invoicePreview = selectedPreviewInvoice ?? liveInvoicePreview;\
+\
+  const deliveriesByStatus = useMemo(() => \{\
+    return DELIVERY_STATUSES.reduce<Record<DeliveryStatus, DeliveryOrder[]>>(\
+      (groups, status) => \{\
+        groups[status] = deliveries.filter((delivery) => delivery.status === status);\
+        return groups;\
+      \},\
+      \{\
+        New: [],\
+        Preparing: [],\
+        "Out for Delivery": [],\
+        Delivered: [],\
+        Cancelled: [],\
+      \},\
+    );\
+  \}, [deliveries]);\
+\
+  const totalRevenue = invoices.reduce((total, invoice) => total + invoice.total, 0);\
+  const activeDeliveries = deliveries.filter(\
+    (delivery) => delivery.status !== "Delivered" && delivery.status !== "Cancelled",\
+  ).length;\
+\
+  const topSellingItems = useMemo(() => \{\
+    const aggregate = new Map<string, \{ name: string; quantity: number; revenue: number \}>();\
+\
+    invoices.forEach((invoice) => \{\
+      invoice.items.forEach((item) => \{\
+        const existing = aggregate.get(item.name) ?? \{ name: item.name, quantity: 0, revenue: 0 \};\
+        existing.quantity += item.quantity;\
+        existing.revenue += item.lineTotal;\
+        aggregate.set(item.name, existing);\
+      \});\
+    \});\
+\
+    return [...aggregate.values()].sort((a, b) => b.quantity - a.quantity || b.revenue - a.revenue);\
+  \}, [invoices]);\
+\
+  const monthInvoices = useMemo(\
+    () => invoices.filter((invoice) => invoice.createdAt.slice(0, 7) === reportMonth),\
+    [invoices, reportMonth],\
+  );\
+  const monthQuotes = useMemo(\
+    () => quotes.filter((quote) => quote.createdAt.slice(0, 7) === reportMonth),\
+    [quotes, reportMonth],\
+  );\
+  const monthExpenses = useMemo(\
+    () => expenses.filter((expense) => expense.date.slice(0, 7) === reportMonth),\
+    [expenses, reportMonth],\
+  );\
+  const monthRevenue = monthInvoices.reduce((total, invoice) => total + invoice.total, 0);\
+  const monthExpenseTotal = monthExpenses.reduce((total, expense) => total + expense.amount, 0);\
+  const monthProfit = monthRevenue - monthExpenseTotal;\
+\
+  const clearSharePreview = () => \{\
+    if (typeof window !== "undefined") \{\
+      const url = new URL(window.location.href);\
+      url.searchParams.delete("shareType");\
+      url.searchParams.delete("shareData");\
+      window.history.replaceState(\{\}, document.title, url.toString());\
+    \}\
+    setSharedDocument(null);\
+  \};\
+\
+  const goToTab = (nextTab: AppTab) => \{\
+    setTab(nextTab);\
+    if (typeof window !== "undefined") \{\
+      window.scrollTo(\{ top: 0, behavior: "smooth" \});\
+    \}\
+  \};\
+\
+  const customerOptionLabel = (customer: Customer) => \{\
+    const addressSnippet = customer.address\
+      ? `$\{customer.address.slice(0, 28)\}$\{customer.address.length > 28 ? "\'85" : ""\}`\
+      : "No address";\
+    return `$\{customer.name\} \'95 $\{customer.phone || "No phone"\} \'95 $\{addressSnippet\}`;\
+  \};\
+\
+  const resetIngredientForm = () => setIngredientForm(\{ id: "", name: "", unit: "Kg", rate: "" \});\
+  const resetMenuForm = () => setMenuForm(\{ id: "", name: "", price: "" \});\
+  const resetCustomerForm = () =>\
+    setCustomerForm(\{ id: "", name: "", phone: "", address: "", notes: "" \});\
+  const resetExpenseForm = () =>\
+    setExpenseForm(\{\
+      id: "",\
+      date: new Date().toISOString().slice(0, 10),\
+      category: "",\
+      amount: "",\
+      notes: "",\
+    \});\
+  const resetRecipeDraft = () => \{\
+    setEditingRecipeId("");\
+    setRecipeName("");\
+    setRecipeBatchLabel("1 batch");\
+    setRecipeServings("1");\
+    setRecipeNotes("");\
+    setRecipeMiscCost("");\
+    setRecipePackagingCost("");\
+    setRecipeLines([\{ id: createId("recipe-line"), ingredientId: "", quantity: 1, unit: DEFAULT_RECIPE_UNIT \}]);\
+  \};\
+  const resetQuoteDraft = () => \{\
+    setQuoteRecipeId("");\
+    setQuoteCustomerSearch("");\
+    setQuoteCustomerName("");\
+    setQuotePhone("");\
+    setQuoteAddress("");\
+    setQuoteRequestedServings("30");\
+    setQuoteEventDate("");\
+    setQuoteNotes("");\
+  \};\
+  const resetInvoiceDraft = () => \{\
+    setPreviewInvoiceId("");\
+    setInvoiceNo(createInvoiceNumber());\
+    setInvoiceCustomerSearch("");\
+    setCustomerName("");\
+    setCustomerPhone("");\
+    setCustomerAddress("");\
+    setOccasion("");\
+    setOrderType("Delivery");\
+    setPaymentStatus("Pending");\
+    setInvoiceNotes("");\
+    setInvoiceDiscount("0");\
+    setInvoiceDeliveryCharge("0");\
+    setInvoiceLines([\{ id: createId("invoice-line"), menuItemId: "", quantity: 1 \}]);\
+  \};\
+  const resetDeliveryForm = () =>\
+    setDeliveryForm(\{\
+      customerName: "",\
+      phone: "",\
+      address: "",\
+      amount: "",\
+      riderName: "",\
+      eta: "",\
+      notes: "",\
+    \});\
+\
+  const applyCustomerToInvoice = (customer: Customer) => \{\
+    setCustomerName(customer.name);\
+    setCustomerPhone(customer.phone);\
+    setCustomerAddress(customer.address);\
+    setActionMessage(`Customer selected for invoice: $\{customer.name\}.`);\
+  \};\
+\
+  const applyCustomerToQuote = (customer: Customer) => \{\
+    setQuoteCustomerName(customer.name);\
+    setQuotePhone(customer.phone);\
+    setQuoteAddress(customer.address);\
+    setActionMessage(`Customer selected for quote: $\{customer.name\}.`);\
+  \};\
+\
+  const copyText = async (value: string, successMessage: string) => \{\
+    try \{\
+      await navigator.clipboard.writeText(value);\
+      setActionMessage(successMessage);\
+    \} catch \{\
+      setActionMessage("Unable to copy automatically on this browser.");\
+    \}\
+  \};\
+\
+  const openWhatsApp = (phone: string, text: string) => \{\
+    const normalizedPhone = phone.replace(/[^\\d]/g, "");\
+\
+    if (!normalizedPhone) \{\
+      setActionMessage("Customer phone number is required to send WhatsApp.");\
+      return false;\
+    \}\
+\
+    const url = `https://wa.me/$\{normalizedPhone\}?text=$\{encodeURIComponent(text)\}`;\
+    window.open(url, "_blank", "noopener,noreferrer");\
+    return true;\
+  \};\
+\
+  const copyShareLink = async (type: SharedDocument["type"], data: SavedRecipe | Quote) => \{\
+    try \{\
+      const url = new URL(window.location.href);\
+      url.searchParams.set("shareType", type);\
+      url.searchParams.set("shareData", encodeShareData(data));\
+      await navigator.clipboard.writeText(url.toString());\
+      setActionMessage(`$\{type === "recipe" ? "Recipe" : "Quote"\} share link copied.`);\
+    \} catch \{\
+      setActionMessage("Unable to create share link on this browser.");\
+    \}\
+  \};\
+\
+  const handleSaveIngredient = () => \{\
+    const name = ingredientForm.name.trim();\
+    const unit = ingredientForm.unit.trim();\
+    const rate = Number(ingredientForm.rate);\
+\
+    if (!name) \{\
+      setActionMessage("Please enter an ingredient name.");\
+      return;\
+    \}\
+\
+    if (!unit) \{\
+      setActionMessage("Please enter a master unit for the ingredient.");\
+      return;\
+    \}\
+\
+    if (!Number.isFinite(rate) || rate <= 0) \{\
+      setActionMessage("Please enter a valid ingredient unit rate.");\
+      return;\
+    \}\
+\
+    const nextIngredient: Ingredient = \{\
+      id: ingredientForm.id || createId("ingredient"),\
+      name,\
+      unit,\
+      rate,\
+    \};\
+\
+    setIngredients((current) => \{\
+      const updated = ingredientForm.id\
+        ? current.map((ingredient) => (ingredient.id === ingredientForm.id ? nextIngredient : ingredient))\
+        : [...current, nextIngredient];\
+      return sortByName(updated);\
+    \});\
+\
+    setActionMessage(ingredientForm.id ? `Ingredient updated: $\{name\}.` : `Ingredient added: $\{name\}.`);\
+    resetIngredientForm();\
+  \};\
+\
+  const handleDeleteIngredient = (ingredientId: string) => \{\
+    const ingredient = ingredients.find((item) => item.id === ingredientId);\
+    if (!ingredient) \{\
+      return;\
+    \}\
+\
+    if (!window.confirm(`Delete ingredient \\"$\{ingredient.name\}\\"?`)) \{\
+      return;\
+    \}\
+\
+    setIngredients((current) => current.filter((item) => item.id !== ingredientId));\
+    if (ingredientForm.id === ingredientId) \{\
+      resetIngredientForm();\
+    \}\
+    setActionMessage(`Ingredient deleted: $\{ingredient.name\}.`);\
+  \};\
+\
+  const handleSaveMenuItem = () => \{\
+    const name = menuForm.name.trim();\
+    const price = Number(menuForm.price);\
+\
+    if (!name) \{\
+      setActionMessage("Please enter a menu item name.");\
+      return;\
+    \}\
+\
+    if (!Number.isFinite(price) || price <= 0) \{\
+      setActionMessage("Please enter a valid selling price.");\
+      return;\
+    \}\
+\
+    const nextMenuItem: MenuMasterItem = \{\
+      id: menuForm.id || createId("menu-item"),\
+      name,\
+      price,\
+    \};\
+\
+    setMenuItems((current) => \{\
+      const updated = menuForm.id\
+        ? current.map((item) => (item.id === menuForm.id ? nextMenuItem : item))\
+        : [...current, nextMenuItem];\
+      return sortByName(updated);\
+    \});\
+\
+    setActionMessage(menuForm.id ? `Menu item updated: $\{name\}.` : `Menu item added: $\{name\}.`);\
+    resetMenuForm();\
+  \};\
+\
+  const handleDeleteMenuItem = (menuItemId: string) => \{\
+    const menuItem = menuItems.find((item) => item.id === menuItemId);\
+    if (!menuItem) \{\
+      return;\
+    \}\
+\
+    if (!window.confirm(`Delete menu item \\"$\{menuItem.name\}\\"?`)) \{\
+      return;\
+    \}\
+\
+    setMenuItems((current) => current.filter((item) => item.id !== menuItemId));\
+    if (menuForm.id === menuItemId) \{\
+      resetMenuForm();\
+    \}\
+    setActionMessage(`Menu item deleted: $\{menuItem.name\}.`);\
+  \};\
+\
+  const handleSaveCustomer = () => \{\
+    const name = customerForm.name.trim();\
+    const phone = customerForm.phone.trim();\
+    const address = customerForm.address.trim();\
+\
+    if (!name) \{\
+      setActionMessage("Please enter a customer name.");\
+      return;\
+    \}\
+\
+    const nextCustomer: Customer = \{\
+      id: customerForm.id || createId("customer"),\
+      name,\
+      phone,\
+      address,\
+      notes: customerForm.notes.trim(),\
+    \};\
+\
+    setCustomers((current) => \{\
+      const updated = customerForm.id\
+        ? current.map((customer) => (customer.id === customerForm.id ? nextCustomer : customer))\
+        : [...current, nextCustomer];\
+      return sortByName(updated);\
+    \});\
+\
+    setActionMessage(customerForm.id ? `Customer updated: $\{name\}.` : `Customer added: $\{name\}.`);\
+    resetCustomerForm();\
+  \};\
+\
+  const handleDeleteCustomer = (customerId: string) => \{\
+    const customer = customers.find((item) => item.id === customerId);\
+    if (!customer) \{\
+      return;\
+    \}\
+\
+    if (!window.confirm(`Delete customer \\"$\{customer.name\}\\"?`)) \{\
+      return;\
+    \}\
+\
+    setCustomers((current) => current.filter((item) => item.id !== customerId));\
+    if (customerForm.id === customerId) \{\
+      resetCustomerForm();\
+    \}\
+    setActionMessage(`Customer deleted: $\{customer.name\}.`);\
+  \};\
+\
+  const handleSaveExpense = () => \{\
+    const amount = Number(expenseForm.amount);\
+    const category = expenseForm.category.trim();\
+\
+    if (!expenseForm.date) \{\
+      setActionMessage("Please select an expense date.");\
+      return;\
+    \}\
+\
+    if (!category) \{\
+      setActionMessage("Please enter an expense category.");\
+      return;\
+    \}\
+\
+    if (!Number.isFinite(amount) || amount <= 0) \{\
+      setActionMessage("Please enter a valid expense amount.");\
+      return;\
+    \}\
+\
+    const nextExpense: Expense = \{\
+      id: expenseForm.id || createId("expense"),\
+      date: expenseForm.date,\
+      category,\
+      amount,\
+      notes: expenseForm.notes.trim(),\
+    \};\
+\
+    setExpenses((current) => \{\
+      const updated = expenseForm.id\
+        ? current.map((expense) => (expense.id === expenseForm.id ? nextExpense : expense))\
+        : [...current, nextExpense];\
+      return [...updated].sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());\
+    \});\
+\
+    setActionMessage(expenseForm.id ? "Expense updated." : "Expense added.");\
+    resetExpenseForm();\
+  \};\
+\
+  const handleDeleteExpense = (expenseId: string) => \{\
+    if (!window.confirm("Delete this expense entry?")) \{\
+      return;\
+    \}\
+\
+    setExpenses((current) => current.filter((expense) => expense.id !== expenseId));\
+    if (expenseForm.id === expenseId) \{\
+      resetExpenseForm();\
+    \}\
+    setActionMessage("Expense deleted.");\
+  \};\
+\
+  const addRecipeLine = () => \{\
+    setRecipeLines((current) => [\
+      ...current,\
+      \{ id: createId("recipe-line"), ingredientId: "", quantity: 1, unit: DEFAULT_RECIPE_UNIT \},\
+    ]);\
+  \};\
+\
+  const updateRecipeLine = (lineId: string, patch: Partial<RecipeLine>) => \{\
+    setRecipeLines((current) => current.map((line) => (line.id === lineId ? \{ ...line, ...patch \} : line)));\
+  \};\
+\
+  const removeRecipeLine = (lineId: string) => \{\
+    setRecipeLines((current) =>\
+      current.length > 1 ? current.filter((line) => line.id !== lineId) : current,\
+    );\
+  \};\
+\
+  const buildRecipeRecord = (): SavedRecipe | null => \{\
+    if (!recipeName.trim()) \{\
+      setActionMessage("Please enter a recipe name.");\
+      return null;\
+    \}\
+\
+    if (!recipeBatchLabel.trim()) \{\
+      setActionMessage("Please enter a batch label like 1 kg, 1 tray or 1 batch.");\
+      return null;\
+    \}\
+\
+    if (validRecipeItems.length === 0) \{\
+      setActionMessage("Please add at least one valid ingredient line.");\
+      return null;\
+    \}\
+\
+    const now = new Date().toISOString();\
+\
+    return \{\
+      id: editingRecipeId || createId("recipe"),\
+      name: recipeName.trim(),\
+      batchLabel: recipeBatchLabel.trim(),\
+      servings: recipeServingsValue,\
+      notes: recipeNotes.trim(),\
+      createdAt: editingRecipeId\
+        ? recipes.find((recipe) => recipe.id === editingRecipeId)?.createdAt || now\
+        : now,\
+      updatedAt: now,\
+      miscCost: recipeMiscValue,\
+      packagingCost: recipePackagingValue,\
+      ingredientCost: recipeIngredientCost,\
+      subtotal: recipeSubtotal,\
+      profitPercent: PROFIT_PERCENT,\
+      profitAmount: recipeProfitAmount,\
+      finalAmount: recipeFinalAmount,\
+      costPerServing: recipeCostPerServing,\
+      items: validRecipeItems,\
+    \};\
+  \};\
+\
+  const saveRecipe = () => \{\
+    const nextRecipe = buildRecipeRecord();\
+    if (!nextRecipe) \{\
+      return;\
+    \}\
+\
+    setRecipes((current) => \{\
+      if (editingRecipeId) \{\
+        return current.map((recipe) => (recipe.id === editingRecipeId ? nextRecipe : recipe));\
+      \}\
+      return [nextRecipe, ...current];\
+    \});\
+\
+    setActionMessage(editingRecipeId ? `Recipe updated: $\{nextRecipe.name\}.` : `Recipe saved: $\{nextRecipe.name\}.`);\
+    resetRecipeDraft();\
+  \};\
+\
+  const loadRecipeToDraft = (recipe: SavedRecipe) => \{\
+    setEditingRecipeId(recipe.id);\
+    setRecipeName(recipe.name);\
+    setRecipeBatchLabel(recipe.batchLabel);\
+    setRecipeServings(String(recipe.servings));\
+    setRecipeNotes(recipe.notes);\
+    setRecipeMiscCost(recipe.miscCost ? String(recipe.miscCost) : "");\
+    setRecipePackagingCost(recipe.packagingCost ? String(recipe.packagingCost) : "");\
+    setRecipeLines(\
+      recipe.items.map((item) => (\{\
+        id: createId("recipe-line"),\
+        ingredientId: item.ingredientId,\
+        quantity: item.quantity,\
+        unit: item.unit,\
+      \})),\
+    );\
+    setTab("costing");\
+    setActionMessage(`Recipe loaded for editing: $\{recipe.name\}.`);\
+  \};\
+\
+  const duplicateRecipeToDraft = (recipe: SavedRecipe) => \{\
+    setEditingRecipeId("");\
+    setRecipeName(`$\{recipe.name\} Copy`);\
+    setRecipeBatchLabel(recipe.batchLabel);\
+    setRecipeServings(String(recipe.servings));\
+    setRecipeNotes(recipe.notes);\
+    setRecipeMiscCost(recipe.miscCost ? String(recipe.miscCost) : "");\
+    setRecipePackagingCost(recipe.packagingCost ? String(recipe.packagingCost) : "");\
+    setRecipeLines(\
+      recipe.items.map((item) => (\{\
+        id: createId("recipe-line"),\
+        ingredientId: item.ingredientId,\
+        quantity: item.quantity,\
+        unit: item.unit,\
+      \})),\
+    );\
+    setTab("costing");\
+    setActionMessage(`Recipe duplicated into new draft: $\{recipe.name\}.`);\
+  \};\
+\
+  const deleteRecipe = (recipeId: string) => \{\
+    const recipe = recipes.find((item) => item.id === recipeId);\
+    if (!recipe) \{\
+      return;\
+    \}\
+\
+    if (!window.confirm(`Delete recipe \\"$\{recipe.name\}\\"?`)) \{\
+      return;\
+    \}\
+\
+    setRecipes((current) => current.filter((item) => item.id !== recipeId));\
+    if (editingRecipeId === recipeId) \{\
+      resetRecipeDraft();\
+    \}\
+    setActionMessage(`Recipe deleted: $\{recipe.name\}.`);\
+  \};\
+\
+  const downloadRecipePdf = (recipe: SavedRecipe) => \{\
+    const doc = new jsPDF(\{ unit: "pt", format: "a4" \});\
+    let y = 42;\
+\
+    doc.setFont("helvetica", "bold");\
+    doc.setFontSize(20);\
+    doc.text(BUSINESS.name, 40, y);\
+    doc.setFontSize(10);\
+    doc.setFont("helvetica", "normal");\
+    y += 16;\
+    doc.text(BUSINESS.tagline, 40, y);\
+    y += 14;\
+    doc.text(BUSINESS.phone, 40, y);\
+    y += 22;\
+\
+    doc.setFont("helvetica", "bold");\
+    doc.setFontSize(18);\
+    doc.text("Recipe Costing Sheet", 40, y);\
+    y += 18;\
+    doc.setFont("helvetica", "normal");\
+    doc.setFontSize(11);\
+    doc.text(`Recipe: $\{recipe.name\}`, 40, y);\
+    y += 14;\
+    doc.text(`Batch: $\{recipe.batchLabel\}`, 40, y);\
+    y += 14;\
+    doc.text(`Serves: $\{recipe.servings\}`, 40, y);\
+    y += 14;\
+    doc.text(`Updated: $\{formatDateTime(recipe.updatedAt)\}`, 40, y);\
+    y += 22;\
+\
+    if (recipe.notes) \{\
+      const noteLines = doc.splitTextToSize(`Notes: $\{recipe.notes\}`, 520);\
+      doc.text(noteLines, 40, y);\
+      y += noteLines.length * 13 + 10;\
+    \}\
+\
+    doc.setFont("helvetica", "bold");\
+    doc.text("Ingredient", 40, y);\
+    doc.text("Qty", 240, y);\
+    doc.text("Unit", 285, y);\
+    doc.text("Rate", 360, y);\
+    doc.text("Cost", 470, y);\
+    y += 10;\
+    doc.line(40, y, 555, y);\
+    y += 16;\
+    doc.setFont("helvetica", "normal");\
+\
+    recipe.items.forEach((item) => \{\
+      if (y > 760) \{\
+        doc.addPage();\
+        y = 42;\
+      \}\
+      doc.text(item.ingredientName.slice(0, 32), 40, y);\
+      doc.text(String(item.quantity), 240, y);\
+      doc.text(item.unit, 285, y);\
+      doc.text(`$\{formatCurrency(item.rate)\} / $\{item.masterUnit\}`, 360, y);\
+      doc.text(formatCurrency(item.lineCost), 470, y);\
+      y += 16;\
+    \});\
+\
+    y += 8;\
+    doc.line(40, y, 555, y);\
+    y += 18;\
+    doc.setFont("helvetica", "bold");\
+    doc.text(`Ingredient Cost: $\{formatCurrency(recipe.ingredientCost)\}`, 40, y);\
+    y += 16;\
+    doc.text(`Miscellaneous Cost: $\{formatCurrency(recipe.miscCost)\}`, 40, y);\
+    y += 16;\
+    doc.text(`Packaging Cost: $\{formatCurrency(recipe.packagingCost)\}`, 40, y);\
+    y += 16;\
+    doc.text(`Subtotal: $\{formatCurrency(recipe.subtotal)\}`, 40, y);\
+    y += 16;\
+    doc.text(`Profit ($\{recipe.profitPercent\}%): $\{formatCurrency(recipe.profitAmount)\}`, 40, y);\
+    y += 18;\
+    doc.text(`Final Amount: $\{formatCurrency(recipe.finalAmount)\}`, 40, y);\
+    y += 18;\
+    doc.text(`Cost Per Serving: $\{formatCurrency(recipe.costPerServing)\}`, 40, y);\
+\
+    doc.save(`$\{recipe.name.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "recipe"\}-costing.pdf`);\
+    setActionMessage(`Recipe PDF downloaded: $\{recipe.name\}.`);\
+  \};\
+\
+  const buildQuoteRecord = (): Quote | null => \{\
+    if (!selectedQuoteRecipe) \{\
+      setActionMessage("Please select a saved recipe for quotation.");\
+      return null;\
+    \}\
+\
+    if (!quoteCustomerName.trim()) \{\
+      setActionMessage("Please enter a customer name for the quote.");\
+      return null;\
+    \}\
+\
+    if (quoteRequestedServingsValue <= 0) \{\
+      setActionMessage("Please enter requested people count.");\
+      return null;\
+    \}\
+\
+    return \{\
+      id: createId("quote"),\
+      quoteNo: createQuoteNumber(),\
+      recipeId: selectedQuoteRecipe.id,\
+      recipeName: selectedQuoteRecipe.name,\
+      batchLabel: selectedQuoteRecipe.batchLabel,\
+      baseServings: selectedQuoteRecipe.servings,\
+      requestedServings: quoteRequestedServingsValue,\
+      scaleFactor: quoteScaleFactor,\
+      customerName: quoteCustomerName.trim(),\
+      phone: quotePhone.trim(),\
+      address: quoteAddress.trim(),\
+      eventDate: quoteEventDate,\
+      notes: quoteNotes.trim(),\
+      createdAt: new Date().toISOString(),\
+      ingredientCost: quoteIngredientCost,\
+      miscCost: quoteMiscCost,\
+      packagingCost: quotePackagingCost,\
+      subtotal: quoteSubtotal,\
+      profitPercent: PROFIT_PERCENT,\
+      profitAmount: quoteProfitAmount,\
+      finalAmount: quoteFinalAmount,\
+    \};\
+  \};\
+\
+  const saveQuote = () => \{\
+    const nextQuote = buildQuoteRecord();\
+    if (!nextQuote) \{\
+      return;\
+    \}\
+\
+    setQuotes((current) => [nextQuote, ...current]);\
+    setActionMessage(`Quote saved: $\{nextQuote.quoteNo\}.`);\
+  \};\
+\
+  const buildQuoteText = (quote: Quote) => \{\
+    return [\
+      `$\{BUSINESS.name\} - Bulk Order Quote`,\
+      BUSINESS.tagline,\
+      `Quote No: $\{quote.quoteNo\}`,\
+      `Date: $\{formatDateTime(quote.createdAt)\}`,\
+      `Customer: $\{quote.customerName\}`,\
+      quote.phone ? `Phone: $\{quote.phone\}` : "",\
+      quote.address ? `Address: $\{quote.address\}` : "",\
+      quote.eventDate ? `Event Date: $\{formatDate(quote.eventDate)\}` : "",\
+      "",\
+      `Recipe: $\{quote.recipeName\}`,\
+      `Base Batch: $\{quote.batchLabel\} serves $\{quote.baseServings\}`,\
+      `Requested People: $\{quote.requestedServings\}`,\
+      `Scale Factor: $\{quote.scaleFactor.toFixed(2)\}x`,\
+      "",\
+      `Ingredient Cost: $\{formatCurrency(quote.ingredientCost)\}`,\
+      `Miscellaneous Cost: $\{formatCurrency(quote.miscCost)\}`,\
+      `Packaging Cost: $\{formatCurrency(quote.packagingCost)\}`,\
+      `Subtotal: $\{formatCurrency(quote.subtotal)\}`,\
+      `Profit ($\{quote.profitPercent\}%): $\{formatCurrency(quote.profitAmount)\}`,\
+      `Final Quote Amount: $\{formatCurrency(quote.finalAmount)\}`,\
+      "",\
+      `Payment: $\{BUSINESS.paymentModes\}`,\
+      quote.notes ? `Notes: $\{quote.notes\}` : "",\
+      BUSINESS.phone,\
+      BUSINESS.address,\
+    ]\
+      .filter(Boolean)\
+      .join("\\n");\
+  \};\
+\
+  const downloadQuotePdf = (quote: Quote) => \{\
+    const doc = new jsPDF(\{ unit: "pt", format: "a4" \});\
+    let y = 42;\
+\
+    doc.setFont("helvetica", "bold");\
+    doc.setFontSize(20);\
+    doc.text(BUSINESS.name, 40, y);\
+    doc.setFontSize(10);\
+    doc.setFont("helvetica", "normal");\
+    y += 16;\
+    doc.text(BUSINESS.tagline, 40, y);\
+    y += 14;\
+    doc.text(`$\{BUSINESS.phone\} \'95 $\{BUSINESS.whatsapp\}`, 40, y);\
+    y += 22;\
+\
+    doc.setFont("helvetica", "bold");\
+    doc.setFontSize(18);\
+    doc.text("Customer Quote", 40, y);\
+    y += 18;\
+    doc.setFontSize(11);\
+    doc.setFont("helvetica", "normal");\
+    doc.text(`Quote No: $\{quote.quoteNo\}`, 40, y);\
+    y += 14;\
+    doc.text(`Created: $\{formatDateTime(quote.createdAt)\}`, 40, y);\
+    y += 14;\
+    doc.text(`Customer: $\{quote.customerName\}`, 40, y);\
+    y += 14;\
+    if (quote.phone) \{\
+      doc.text(`Phone: $\{quote.phone\}`, 40, y);\
+      y += 14;\
+    \}\
+    if (quote.address) \{\
+      const addressLines = doc.splitTextToSize(`Address: $\{quote.address\}`, 520);\
+      doc.text(addressLines, 40, y);\
+      y += addressLines.length * 13;\
+    \}\
+    if (quote.eventDate) \{\
+      doc.text(`Event Date: $\{formatDate(quote.eventDate)\}`, 40, y);\
+      y += 14;\
+    \}\
+\
+    y += 8;\
+    doc.setFont("helvetica", "bold");\
+    doc.text("Quote Details", 40, y);\
+    y += 16;\
+    doc.setFont("helvetica", "normal");\
+    doc.text(`Recipe: $\{quote.recipeName\}`, 40, y);\
+    y += 14;\
+    doc.text(`Base Batch: $\{quote.batchLabel\} serves $\{quote.baseServings\}`, 40, y);\
+    y += 14;\
+    doc.text(`Requested People: $\{quote.requestedServings\}`, 40, y);\
+    y += 14;\
+    doc.text(`Scale Factor: $\{quote.scaleFactor.toFixed(2)\}x`, 40, y);\
+    y += 20;\
+\
+    doc.setFont("helvetica", "bold");\
+    doc.text(`Ingredient Cost: $\{formatCurrency(quote.ingredientCost)\}`, 40, y);\
+    y += 16;\
+    doc.text(`Miscellaneous Cost: $\{formatCurrency(quote.miscCost)\}`, 40, y);\
+    y += 16;\
+    doc.text(`Packaging Cost: $\{formatCurrency(quote.packagingCost)\}`, 40, y);\
+    y += 16;\
+    doc.text(`Subtotal: $\{formatCurrency(quote.subtotal)\}`, 40, y);\
+    y += 16;\
+    doc.text(`Profit ($\{quote.profitPercent\}%): $\{formatCurrency(quote.profitAmount)\}`, 40, y);\
+    y += 18;\
+    doc.setFontSize(14);\
+    doc.text(`Final Quote Amount: $\{formatCurrency(quote.finalAmount)\}`, 40, y);\
+    y += 24;\
+    doc.setFont("helvetica", "normal");\
+    doc.setFontSize(10);\
+    doc.text(`Payment: $\{BUSINESS.paymentModes\}`, 40, y);\
+    y += 14;\
+    doc.text(BUSINESS.fssai, 40, y);\
+    y += 14;\
+    if (quote.notes) \{\
+      const noteLines = doc.splitTextToSize(`Notes: $\{quote.notes\}`, 520);\
+      doc.text(noteLines, 40, y);\
+    \}\
+\
+    doc.save(`$\{quote.recipeName.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "quote"\}-quote.pdf`);\
+    setActionMessage(`Quote PDF downloaded: $\{quote.quoteNo\}.`);\
+  \};\
+\
+  const sendQuoteToWhatsApp = (quote: Quote) => \{\
+    if (openWhatsApp(quote.phone, buildQuoteText(quote))) \{\
+      setActionMessage(`Quote opened in WhatsApp: $\{quote.quoteNo\}.`);\
+    \}\
+  \};\
+\
+  const loadQuoteFromRecipe = (recipe: SavedRecipe) => \{\
+    setQuoteRecipeId(recipe.id);\
+    setQuoteRequestedServings(String(recipe.servings));\
+    setTab("quotes");\
+    setActionMessage(`Quote draft started from recipe: $\{recipe.name\}.`);\
+  \};\
+\
+  const deleteQuote = (quoteId: string) => \{\
+    const quote = quotes.find((item) => item.id === quoteId);\
+    if (!quote) \{\
+      return;\
+    \}\
+\
+    if (!window.confirm(`Delete quote \\"$\{quote.quoteNo\}\\"?`)) \{\
+      return;\
+    \}\
+\
+    setQuotes((current) => current.filter((item) => item.id !== quoteId));\
+    setActionMessage(`Quote deleted: $\{quote.quoteNo\}.`);\
+  \};\
+\
+  const addInvoiceLine = () => \{\
+    setInvoiceLines((current) => [...current, \{ id: createId("invoice-line"), menuItemId: "", quantity: 1 \}]);\
+  \};\
+\
+  const updateInvoiceLine = (lineId: string, patch: Partial<InvoiceLine>) => \{\
+    setInvoiceLines((current) => current.map((line) => (line.id === lineId ? \{ ...line, ...patch \} : line)));\
+  \};\
+\
+  const removeInvoiceLine = (lineId: string) => \{\
+    setInvoiceLines((current) =>\
+      current.length > 1 ? current.filter((line) => line.id !== lineId) : current,\
+    );\
+  \};\
+\
+  const buildInvoiceRecord = (): Invoice | null => \{\
+    if (validInvoiceItems.length === 0) \{\
+      setActionMessage("Please select at least one menu item.");\
+      return null;\
+    \}\
+\
+    return \{\
+      id: createId("invoice"),\
+      invoiceNo,\
+      customerName: customerName.trim() || "Walk-in Customer",\
+      phone: customerPhone.trim(),\
+      address: customerAddress.trim(),\
+      occasion: occasion.trim(),\
+      orderType,\
+      paymentStatus,\
+      notes: invoiceNotes.trim(),\
+      createdAt: new Date().toISOString(),\
+      subtotal: invoiceSubtotal,\
+      discount: invoiceDiscountValue,\
+      deliveryCharge: invoiceDeliveryChargeValue,\
+      total: invoiceTotal,\
+      items: validInvoiceItems,\
+    \};\
+  \};\
+\
+  const buildInvoiceText = (invoice: Invoice) => \{\
+    const itemsText = invoice.items\
+      .map(\
+        (item, index) =>\
+          `$\{index + 1\}. $\{item.name\} x $\{item.quantity\} @ $\{formatCurrency(item.price)\} = $\{formatCurrency(item.lineTotal)\}`,\
+      )\
+      .join("\\n");\
+\
+    return [\
+      `$\{BUSINESS.name\} - Invoice`,\
+      BUSINESS.tagline,\
+      `Invoice No: $\{invoice.invoiceNo\}`,\
+      `Date: $\{formatDateTime(invoice.createdAt)\}`,\
+      `Customer: $\{invoice.customerName\}`,\
+      invoice.phone ? `Phone: $\{invoice.phone\}` : "",\
+      invoice.address ? `Address: $\{invoice.address\}` : "",\
+      invoice.occasion ? `Occasion: $\{invoice.occasion\}` : "",\
+      `Order Type: $\{invoice.orderType\}`,\
+      `Payment Status: $\{invoice.paymentStatus\}`,\
+      "",\
+      "Items:",\
+      itemsText,\
+      "",\
+      `Subtotal: $\{formatCurrency(invoice.subtotal)\}`,\
+      `Discount: $\{formatCurrency(invoice.discount)\}`,\
+      `Delivery Charge: $\{formatCurrency(invoice.deliveryCharge)\}`,\
+      `Grand Total: $\{formatCurrency(invoice.total)\}`,\
+      invoice.notes ? `Notes: $\{invoice.notes\}` : "",\
+      "",\
+      `Payment: $\{BUSINESS.paymentModes\}`,\
+      `WhatsApp: $\{BUSINESS.whatsapp\}`,\
+      BUSINESS.address,\
+      BUSINESS.fssai,\
+    ]\
+      .filter(Boolean)\
+      .join("\\n");\
+  \};\
+\
+  const persistInvoice = (sendToWhatsApp: boolean) => \{\
+    const nextInvoice = buildInvoiceRecord();\
+    if (!nextInvoice) \{\
+      return;\
+    \}\
+\
+    setInvoices((current) => [nextInvoice, ...current]);\
+    setPreviewInvoiceId(nextInvoice.id);\
+\
+    if (nextInvoice.orderType === "Delivery") \{\
+      const nextDelivery: DeliveryOrder = \{\
+        id: createId("delivery"),\
+        invoiceId: nextInvoice.id,\
+        invoiceNo: nextInvoice.invoiceNo,\
+        customerName: nextInvoice.customerName,\
+        phone: nextInvoice.phone,\
+        address: nextInvoice.address || "Address not added",\
+        status: "New",\
+        riderName: "",\
+        eta: "",\
+        amount: nextInvoice.total,\
+        createdAt: nextInvoice.createdAt,\
+        notes: nextInvoice.notes || nextInvoice.occasion || "Auto-created from invoice",\
+        itemsSummary: nextInvoice.items.map((item) => `$\{item.name\} x $\{item.quantity\}`).join(", "),\
+      \};\
+\
+      setDeliveries((current) => [nextDelivery, ...current]);\
+    \}\
+\
+    if (sendToWhatsApp) \{\
+      if (openWhatsApp(nextInvoice.phone, buildInvoiceText(nextInvoice))) \{\
+        setActionMessage(`Invoice saved and opened in WhatsApp: $\{nextInvoice.invoiceNo\}.`);\
+      \}\
+    \} else \{\
+      setActionMessage(`Invoice saved: $\{nextInvoice.invoiceNo\}.`);\
+    \}\
+\
+    resetInvoiceDraft();\
+  \};\
+\
+  const copyInvoiceText = async (invoice: Invoice) => \{\
+    await copyText(buildInvoiceText(invoice), `Invoice copied: $\{invoice.invoiceNo\}.`);\
+  \};\
+\
+  const sendInvoiceToWhatsApp = (invoice: Invoice) => \{\
+    if (openWhatsApp(invoice.phone, buildInvoiceText(invoice))) \{\
+      setActionMessage(`Invoice opened in WhatsApp: $\{invoice.invoiceNo\}.`);\
+    \}\
+  \};\
+\
+  const loadInvoiceToDraft = (invoice: Invoice) => \{\
+    setPreviewInvoiceId("");\
+    setInvoiceNo(createInvoiceNumber());\
+    setCustomerName(invoice.customerName);\
+    setCustomerPhone(invoice.phone);\
+    setCustomerAddress(invoice.address);\
+    setOccasion(invoice.occasion);\
+    setOrderType(invoice.orderType);\
+    setPaymentStatus(invoice.paymentStatus);\
+    setInvoiceNotes(invoice.notes);\
+    setInvoiceDiscount(String(invoice.discount));\
+    setInvoiceDeliveryCharge(String(invoice.deliveryCharge));\
+    setInvoiceLines(\
+      invoice.items.map((item) => (\{\
+        id: createId("invoice-line"),\
+        menuItemId: item.menuItemId,\
+        quantity: item.quantity,\
+      \})),\
+    );\
+    setTab("invoice");\
+    setActionMessage(`Invoice loaded into draft from $\{invoice.invoiceNo\}.`);\
+  \};\
+\
+  const deleteInvoice = (invoiceId: string) => \{\
+    const invoice = invoices.find((item) => item.id === invoiceId);\
+    if (!invoice) \{\
+      return;\
+    \}\
+\
+    if (!window.confirm(`Delete invoice \\"$\{invoice.invoiceNo\}\\"?`)) \{\
+      return;\
+    \}\
+\
+    setInvoices((current) => current.filter((item) => item.id !== invoiceId));\
+    setDeliveries((current) => current.filter((delivery) => delivery.invoiceId !== invoiceId));\
+    if (previewInvoiceId === invoiceId) \{\
+      setPreviewInvoiceId("");\
+    \}\
+    setActionMessage(`Invoice deleted: $\{invoice.invoiceNo\}.`);\
+  \};\
+\
+  const saveManualDelivery = () => \{\
+    if (!deliveryForm.customerName.trim() || !deliveryForm.address.trim()) \{\
+      setActionMessage("Please add customer name and address for the delivery.");\
+      return;\
+    \}\
+\
+    const nextDelivery: DeliveryOrder = \{\
+      id: createId("delivery"),\
+      customerName: deliveryForm.customerName.trim(),\
+      phone: deliveryForm.phone.trim(),\
+      address: deliveryForm.address.trim(),\
+      status: "New",\
+      riderName: deliveryForm.riderName.trim(),\
+      eta: deliveryForm.eta.trim(),\
+      amount: Number(deliveryForm.amount) || 0,\
+      createdAt: new Date().toISOString(),\
+      notes: deliveryForm.notes.trim(),\
+      itemsSummary: "Manual delivery entry",\
+    \};\
+\
+    setDeliveries((current) => [nextDelivery, ...current]);\
+    resetDeliveryForm();\
+    setActionMessage(`Delivery added for $\{nextDelivery.customerName\}.`);\
+  \};\
+\
+  const updateDelivery = (deliveryId: string, patch: Partial<DeliveryOrder>) => \{\
+    setDeliveries((current) =>\
+      current.map((delivery) => (delivery.id === deliveryId ? \{ ...delivery, ...patch \} : delivery)),\
+    );\
+  \};\
+\
+  const moveDeliveryStatus = (deliveryId: string, direction: -1 | 1) => \{\
+    setDeliveries((current) =>\
+      current.map((delivery) => \{\
+        if (delivery.id !== deliveryId) \{\
+          return delivery;\
+        \}\
+\
+        const index = DELIVERY_STATUSES.indexOf(delivery.status);\
+        const nextIndex = Math.min(DELIVERY_STATUSES.length - 1, Math.max(0, index + direction));\
+        return \{ ...delivery, status: DELIVERY_STATUSES[nextIndex] \};\
+      \}),\
+    );\
+  \};\
+\
+  const deleteDelivery = (deliveryId: string) => \{\
+    const delivery = deliveries.find((item) => item.id === deliveryId);\
+    if (!delivery) \{\
+      return;\
+    \}\
+\
+    if (!window.confirm(`Delete delivery for \\"$\{delivery.customerName\}\\"?`)) \{\
+      return;\
+    \}\
+\
+    setDeliveries((current) => current.filter((item) => item.id !== deliveryId));\
+    setActionMessage(`Delivery deleted for $\{delivery.customerName\}.`);\
+  \};\
+\
+  const importSharedRecipe = () => \{\
+    if (!sharedDocument || sharedDocument.type !== "recipe") \{\
+      return;\
+    \}\
+\
+    const importedRecipe: SavedRecipe = \{\
+      ...sharedDocument.data,\
+      id: createId("recipe"),\
+      createdAt: new Date().toISOString(),\
+      updatedAt: new Date().toISOString(),\
+    \};\
+\
+    setRecipes((current) => [importedRecipe, ...current]);\
+    setActionMessage(`Shared recipe imported: $\{importedRecipe.name\}.`);\
+  \};\
+\
+  const importSharedQuote = () => \{\
+    if (!sharedDocument || sharedDocument.type !== "quote") \{\
+      return;\
+    \}\
+\
+    const importedQuote: Quote = \{\
+      ...sharedDocument.data,\
+      id: createId("quote"),\
+      quoteNo: createQuoteNumber(),\
+      createdAt: new Date().toISOString(),\
+    \};\
+\
+    setQuotes((current) => [importedQuote, ...current]);\
+    setActionMessage(`Shared quote imported: $\{importedQuote.quoteNo\}.`);\
+  \};\
+\
+  return (\
+    <div className="min-h-screen bg-slate-100 text-slate-900">\
+      <div className="mx-auto max-w-7xl px-3 py-4 pb-24 sm:px-6 sm:py-6 sm:pb-6 lg:px-8">\
+        <header className="mb-5 overflow-hidden rounded-[20px] bg-gradient-to-br from-slate-950 via-slate-900 to-slate-800 p-4 text-white shadow-xl shadow-slate-300/60 sm:mb-6 sm:rounded-[32px] sm:p-8">\
+          <div className="flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">\
+            <div className="max-w-4xl space-y-3 sm:space-y-4">\
+              <div className="flex flex-wrap gap-2">\
+                <span className="inline-flex rounded-full border border-white/20 bg-white/10 px-2 py-0.5 text-[10px] font-medium text-slate-100 backdrop-blur sm:px-3 sm:py-1 sm:text-xs">\
+                  \{BUSINESS.name\}\
+                </span>\
+                <span className="inline-flex rounded-full border border-white/20 bg-white/10 px-2 py-0.5 text-[10px] font-medium text-slate-100 backdrop-blur sm:px-3 sm:py-1 sm:text-xs">\
+                  Cloud Kitchen ERP\
+                </span>\
+                <span className="inline-flex rounded-full border border-white/20 bg-white/10 px-2 py-0.5 text-[10px] font-medium text-slate-100 backdrop-blur sm:px-3 sm:py-1 sm:text-xs">\
+                  FSSAI Registered\
+                </span>\
+              </div>\
+              <div className="space-y-2">\
+                <h1 className="text-xl font-semibold tracking-tight sm:text-4xl">\
+                  \{BUSINESS.name\}\
+                </h1>\
+                <p className="hidden max-w-3xl text-sm leading-6 text-slate-300 sm:block sm:text-base">\
+                  \{BUSINESS.description\}\
+                </p>\
+                <p className="block text-xs text-slate-300 sm:hidden">\
+                  Costing, Quotes, Billing & Delivery ERP\
+                </p>\
+              </div>\
+            </div>\
+\
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 sm:gap-3">\
+              <div className="rounded-xl border border-white/10 bg-white/10 p-2.5 backdrop-blur sm:rounded-2xl sm:p-4">\
+                <p className="text-[10px] text-slate-300 sm:text-xs">Ingredients</p>\
+                <p className="mt-0.5 text-xl font-semibold sm:mt-1 sm:text-2xl">\{ingredients.length\}</p>\
+              </div>\
+              <div className="rounded-xl border border-white/10 bg-white/10 p-2.5 backdrop-blur sm:rounded-2xl sm:p-4">\
+                <p className="text-[10px] text-slate-300 sm:text-xs">Recipes</p>\
+                <p className="mt-0.5 text-xl font-semibold sm:mt-1 sm:text-2xl">\{recipes.length\}</p>\
+              </div>\
+              <div className="rounded-xl border border-white/10 bg-white/10 p-2.5 backdrop-blur sm:rounded-2xl sm:p-4">\
+                <p className="text-[10px] text-slate-300 sm:text-xs">Orders</p>\
+                <p className="mt-0.5 text-xl font-semibold sm:mt-1 sm:text-2xl">\{invoices.length\}</p>\
+              </div>\
+              <div className="rounded-xl border border-white/10 bg-white/10 p-2.5 backdrop-blur sm:rounded-2xl sm:p-4">\
+                <p className="text-[10px] text-slate-300 sm:text-xs">Active Delivery</p>\
+                <p className="mt-0.5 text-xl font-semibold sm:mt-1 sm:text-2xl">\{activeDeliveries\}</p>\
+              </div>\
+            </div>\
+          </div>\
+        </header>\
+\
+        \{actionMessage ? (\
+          <div className="sticky top-4 z-50 mb-5 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium leading-6 text-emerald-800 shadow-lg sm:static sm:mb-6 sm:shadow-none">\
+            \{actionMessage\}\
+          </div>\
+        ) : null\}\
+\
+        <div className="mb-6 space-y-3">\
+          <div className="sticky top-0 z-40 -mx-3 border-b border-slate-200 bg-white/95 px-3 py-3 shadow-sm backdrop-blur sm:hidden">\
+            <select\
+              value=\{tab\}\
+              onChange=\{(event) => goToTab(event.target.value as AppTab)\}\
+              className=\{`$\{inputClass\} !py-2.5 font-medium shadow-sm`\}\
+            >\
+              \{appTabs.map((appTab) => (\
+                <option key=\{appTab.id\} value=\{appTab.id\}>\
+                  \{appTab.label\}\
+                </option>\
+              ))\}\
+            </select>\
+          </div>\
+\
+          <nav className="hidden gap-3 sm:grid sm:grid-cols-2 xl:grid-cols-4 2xl:grid-cols-8">\
+            \{appTabs.map((appTab) => \{\
+              const active = tab === appTab.id;\
+              return (\
+                <button\
+                  key=\{appTab.id\}\
+                  type="button"\
+                  onClick=\{() => goToTab(appTab.id)\}\
+                  className=\{`rounded-3xl border p-4 text-left transition $\{\
+                    active\
+                      ? "border-slate-900 bg-slate-900 text-white shadow-lg shadow-slate-300/70"\
+                      : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50"\
+                  \}`\}\
+                >\
+                  <p className="text-sm font-semibold">\{appTab.label\}</p>\
+                  <p className=\{`mt-1 text-xs $\{active ? "text-slate-300" : "text-slate-500"\}`\}>\
+                    \{appTab.description\}\
+                  </p>\
+                </button>\
+              );\
+            \})\}\
+          </nav>\
+        </div>\
+\
+        \{tab === "dashboard" ? (\
+          <section className="space-y-6">\
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">\
+              <div className=\{panelClass\}>\
+                <p className="text-sm text-slate-500">Ingredients</p>\
+                <p className="mt-2 text-3xl font-semibold text-slate-900">\{ingredients.length\}</p>\
+                <p className="mt-2 text-xs text-slate-500">Alphabetically managed master records</p>\
+              </div>\
+              <div className=\{panelClass\}>\
+                <p className="text-sm text-slate-500">Recipes</p>\
+                <p className="mt-2 text-3xl font-semibold text-slate-900">\{recipes.length\}</p>\
+                <p className="mt-2 text-xs text-slate-500">Saved costing masters</p>\
+              </div>\
+              <div className=\{panelClass\}>\
+                <p className="text-sm text-slate-500">Orders Gone</p>\
+                <p className="mt-2 text-3xl font-semibold text-slate-900">\{invoices.length\}</p>\
+                <p className="mt-2 text-xs text-slate-500">Total invoices generated</p>\
+              </div>\
+              <div className=\{panelClass\}>\
+                <p className="text-sm text-slate-500">Customers</p>\
+                <p className="mt-2 text-3xl font-semibold text-slate-900">\{customers.length\}</p>\
+                <p className="mt-2 text-xs text-slate-500">Reusable customer database</p>\
+              </div>\
+              <div className=\{panelClass\}>\
+                <p className="text-sm text-slate-500">Total Revenue</p>\
+                <p className="mt-2 text-3xl font-semibold text-slate-900">\{formatCurrency(totalRevenue)\}</p>\
+                <p className="mt-2 text-xs text-slate-500">Based on saved invoices</p>\
+              </div>\
+            </div>\
+\
+            <div className="grid gap-6 xl:grid-cols-3">\
+              <div className=\{`$\{panelClass\} xl:col-span-2`\}>\
+                <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">\
+                  <div>\
+                    <h2 className="text-xl font-semibold text-slate-900">Monthly business summary</h2>\
+                    <p className="mt-1 text-sm text-slate-500">\
+                      Track revenue, expenses, profit and bulk quotes for any month.\
+                    </p>\
+                  </div>\
+                  <input\
+                    type="month"\
+                    value=\{reportMonth\}\
+                    onChange=\{(event) => setReportMonth(event.target.value)\}\
+                    className=\{`$\{inputClass\} max-w-[220px]`\}\
+                  />\
+                </div>\
+\
+                <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-4">\
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">\
+                    <p className="text-sm text-slate-500">Monthly Revenue</p>\
+                    <p className="mt-2 text-2xl font-semibold text-slate-900">\{formatCurrency(monthRevenue)\}</p>\
+                  </div>\
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">\
+                    <p className="text-sm text-slate-500">Monthly Expense</p>\
+                    <p className="mt-2 text-2xl font-semibold text-slate-900">\
+                      \{formatCurrency(monthExpenseTotal)\}\
+                    </p>\
+                  </div>\
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">\
+                    <p className="text-sm text-slate-500">Monthly Profit</p>\
+                    <p className=\{`mt-2 text-2xl font-semibold $\{monthProfit >= 0 ? "text-emerald-700" : "text-rose-700"\}`\}>\
+                      \{formatCurrency(monthProfit)\}\
+                    </p>\
+                  </div>\
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">\
+                    <p className="text-sm text-slate-500">Monthly Orders</p>\
+                    <p className="mt-2 text-2xl font-semibold text-slate-900">\{monthInvoices.length\}</p>\
+                    <p className="mt-1 text-xs text-slate-500">Quotes: \{monthQuotes.length\}</p>\
+                  </div>\
+                </div>\
+              </div>\
+\
+              <div className=\{panelClass\}>\
+                <h2 className="text-xl font-semibold text-slate-900">Most selling items</h2>\
+                <p className="mt-1 text-sm text-slate-500">Changes automatically based on invoice quantity</p>\
+                <div className="mt-4 space-y-3">\
+                  \{topSellingItems.length === 0 ? (\
+                    <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-6 text-sm text-slate-500">\
+                      No order data yet. Create invoices to see best sellers.\
+                    </div>\
+                  ) : (\
+                    topSellingItems.slice(0, 5).map((item, index) => (\
+                      <div key=\{item.name\} className="flex items-center justify-between rounded-2xl border border-slate-200 bg-slate-50 p-4">\
+                        <div>\
+                          <p className="font-medium text-slate-900">#\{index + 1\} \{item.name\}</p>\
+                          <p className="text-sm text-slate-500">\{item.quantity\} plates sold</p>\
+                        </div>\
+                        <p className="font-semibold text-slate-900">\{formatCurrency(item.revenue)\}</p>\
+                      </div>\
+                    ))\
+                  )\}\
+                </div>\
+              </div>\
+            </div>\
+\
+            <div className="grid gap-6 xl:grid-cols-3">\
+              <div className=\{`$\{panelClass\} xl:col-span-2`\}>\
+                <h2 className="text-xl font-semibold text-slate-900">What makes Quick Box special</h2>\
+                <div className="mt-4 grid gap-3 md:grid-cols-2">\
+                  \{BUSINESS.highlights.map((highlight) => (\
+                    <div key=\{highlight\} className="rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-700">\
+                      \{highlight\}\
+                    </div>\
+                  ))\}\
+                </div>\
+              </div>\
+\
+              <div className=\{panelClass\}>\
+                <h2 className="text-xl font-semibold text-slate-900">Business info</h2>\
+                <div className="mt-4 space-y-3 text-sm text-slate-600">\
+                  <p><strong>Name:</strong> \{BUSINESS.name\}</p>\
+                  <p><strong>Tagline:</strong> \{BUSINESS.tagline\}</p>\
+                  <p><strong>WhatsApp:</strong> \{BUSINESS.whatsapp\}</p>\
+                  <p><strong>Payment:</strong> \{BUSINESS.paymentModes\}</p>\
+                  <p><strong>Delivery:</strong> \{BUSINESS.deliveryAreas\}</p>\
+                  <p><strong>Working hours:</strong> \{BUSINESS.workingHours\}</p>\
+                  <p><strong>FSSAI:</strong> \{BUSINESS.fssai\}</p>\
+                </div>\
+              </div>\
+            </div>\
+          </section>\
+        ) : null\}\
+\
+        \{tab === "masters" ? (\
+          <section className="space-y-6">\
+            <div className=\{panelClass\}>\
+              <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">\
+                <div>\
+                  <h2 className="text-2xl font-semibold text-slate-900">Master Data</h2>\
+                  <p className="mt-1 text-sm text-slate-500">\
+                    Add, edit and delete ingredients and menu items. Ingredient and menu lists stay sorted alphabetically.\
+                  </p>\
+                </div>\
+                <div className="flex flex-wrap gap-2">\
+                  <button\
+                    type="button"\
+                    onClick=\{() => setMasterTab("ingredients")\}\
+                    className=\{masterTab === "ingredients" ? primaryButtonClass : secondaryButtonClass\}\
+                  >\
+                    Ingredient Master\
+                  </button>\
+                  <button\
+                    type="button"\
+                    onClick=\{() => setMasterTab("menu")\}\
+                    className=\{masterTab === "menu" ? primaryButtonClass : secondaryButtonClass\}\
+                  >\
+                    Menu Master\
+                  </button>\
+                </div>\
+              </div>\
+            </div>\
+\
+            \{masterTab === "ingredients" ? (\
+              <div className="grid gap-6 lg:grid-cols-3">\
+                <div className="space-y-6 lg:col-span-1">\
+                  <div className=\{panelClass\}>\
+                    <h3 className="text-lg font-semibold text-slate-900">\
+                      \{ingredientForm.id ? "Edit ingredient" : "Add new ingredient"\}\
+                    </h3>\
+                    <div className="mt-5 space-y-4">\
+                      <div>\
+                        <label className="mb-2 block text-sm font-medium text-slate-700">Ingredient name</label>\
+                        <input\
+                          value=\{ingredientForm.name\}\
+                          onChange=\{(event) =>\
+                            setIngredientForm((current) => (\{ ...current, name: event.target.value \}))\
+                          \}\
+                          placeholder="Ex: Chicken"\
+                          className=\{inputClass\}\
+                        />\
+                      </div>\
+                      <div>\
+                        <label className="mb-2 block text-sm font-medium text-slate-700">Master unit</label>\
+                        <input\
+                          value=\{ingredientForm.unit\}\
+                          onChange=\{(event) =>\
+                            setIngredientForm((current) => (\{ ...current, unit: event.target.value \}))\
+                          \}\
+                          placeholder="Ex: Kg, Litre, Nos"\
+                          list="master-unit-options"\
+                          className=\{inputClass\}\
+                        />\
+                        <datalist id="master-unit-options">\
+                          \{MASTER_UNIT_SUGGESTIONS.map((unit) => (\
+                            <option key=\{unit\} value=\{unit\} />\
+                          ))\}\
+                        </datalist>\
+                      </div>\
+                      <div>\
+                        <label className="mb-2 block text-sm font-medium text-slate-700">Unit rate (\uc0\u8377  per unit)</label>\
+                        <input\
+                          type="number"\
+                          min="0"\
+                          step="0.01"\
+                          value=\{ingredientForm.rate\}\
+                          onChange=\{(event) =>\
+                            setIngredientForm((current) => (\{ ...current, rate: event.target.value \}))\
+                          \}\
+                          placeholder="Ex: 240"\
+                          className=\{inputClass\}\
+                        />\
+                      </div>\
+                    </div>\
+                    <div className="mt-5 flex flex-wrap gap-3">\
+                      <button type="button" onClick=\{handleSaveIngredient\} className=\{primaryButtonClass\}>\
+                        \{ingredientForm.id ? "Update ingredient" : "Save ingredient"\}\
+                      </button>\
+                      <button type="button" onClick=\{resetIngredientForm\} className=\{secondaryButtonClass\}>\
+                        Clear form\
+                      </button>\
+                    </div>\
+                  </div>\
+\
+                  <div className=\{panelClass\}>\
+                    <h3 className="text-lg font-semibold text-slate-900">Ingredient summary</h3>\
+                    <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">\
+                      <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">\
+                        <p className="text-sm text-slate-500">Total ingredients</p>\
+                        <p className="mt-2 text-2xl font-semibold text-slate-900">\{ingredients.length\}</p>\
+                      </div>\
+                      <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">\
+                        <p className="text-sm text-slate-500">Units used</p>\
+                        <p className="mt-2 text-2xl font-semibold text-slate-900">\
+                          \{new Set(ingredients.map((ingredient) => ingredient.unit.toLowerCase())).size\}\
+                        </p>\
+                      </div>\
+                    </div>\
+                  </div>\
+                </div>\
+\
+                <div className=\{`lg:col-span-2 $\{panelClass\}`\}>\
+                  <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">\
+                    <div>\
+                      <h3 className="text-lg font-semibold text-slate-900">Ingredient list</h3>\
+                      <p className="mt-1 text-sm text-slate-500">Alphabetically sorted master rates</p>\
+                    </div>\
+                    <input\
+                      value=\{ingredientSearch\}\
+                      onChange=\{(event) => setIngredientSearch(event.target.value)\}\
+                      placeholder="Search ingredient or unit"\
+                      className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-500 focus:ring-4 focus:ring-slate-200 md:max-w-xs"\
+                    />\
+                  </div>\
+\
+                  \{/* Mobile Card View */\}\
+                  <div className="mt-5 space-y-3 sm:hidden">\
+                    \{filteredIngredients.map((ingredient) => (\
+                      <div key=\{ingredient.id\} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">\
+                        <div className="flex items-start justify-between">\
+                          <div>\
+                            <p className="font-semibold text-slate-900">\{ingredient.name\}</p>\
+                            <p className="text-sm text-slate-500">\
+                              \{formatCurrency(ingredient.rate)\} / \{ingredient.unit\}\
+                            </p>\
+                          </div>\
+                          <div className="flex gap-2">\
+                            <button\
+                              type="button"\
+                              onClick=\{() =>\
+                                setIngredientForm(\{\
+                                  id: ingredient.id,\
+                                  name: ingredient.name,\
+                                  unit: ingredient.unit,\
+                                  rate: String(ingredient.rate),\
+                                \})\
+                              \}\
+                              className="rounded-xl bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-200"\
+                            >\
+                              Edit\
+                            </button>\
+                            <button\
+                              type="button"\
+                              onClick=\{() => handleDeleteIngredient(ingredient.id)\}\
+                              className="rounded-xl bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-100"\
+                            >\
+                              Delete\
+                            </button>\
+                          </div>\
+                        </div>\
+                      </div>\
+                    ))\}\
+                  </div>\
+\
+                  \{/* Desktop Table View */\}\
+                  <div className="mt-5 hidden overflow-hidden rounded-2xl border border-slate-200 sm:block">\
+                    <div className="max-h-[640px] overflow-auto mobile-table-scroll">\
+                      <table className="min-w-[680px] divide-y divide-slate-200 text-sm">\
+                        <thead className="sticky top-0 bg-slate-50">\
+                          <tr>\
+                            <th className="px-4 py-3 text-left font-semibold text-slate-600">Ingredient</th>\
+                            <th className="px-4 py-3 text-left font-semibold text-slate-600">Unit</th>\
+                            <th className="px-4 py-3 text-left font-semibold text-slate-600">Rate</th>\
+                            <th className="px-4 py-3 text-right font-semibold text-slate-600">Actions</th>\
+                          </tr>\
+                        </thead>\
+                        <tbody className="divide-y divide-slate-100 bg-white">\
+                          \{filteredIngredients.map((ingredient) => (\
+                            <tr key=\{ingredient.id\} className="hover:bg-slate-50">\
+                              <td className="px-4 py-3 font-medium text-slate-900">\{ingredient.name\}</td>\
+                              <td className="px-4 py-3 text-slate-600">\{ingredient.unit\}</td>\
+                              <td className="px-4 py-3 text-slate-600">\
+                                \{formatCurrency(ingredient.rate)\} / \{ingredient.unit\}\
+                              </td>\
+                              <td className="px-4 py-3">\
+                                <div className="flex justify-end gap-2">\
+                                  <button\
+                                    type="button"\
+                                    onClick=\{() =>\
+                                      setIngredientForm(\{\
+                                        id: ingredient.id,\
+                                        name: ingredient.name,\
+                                        unit: ingredient.unit,\
+                                        rate: String(ingredient.rate),\
+                                      \})\
+                                    \}\
+                                    className=\{secondaryButtonClass\}\
+                                  >\
+                                    Edit\
+                                  </button>\
+                                  <button\
+                                    type="button"\
+                                    onClick=\{() => handleDeleteIngredient(ingredient.id)\}\
+                                    className=\{dangerButtonClass\}\
+                                  >\
+                                    Delete\
+                                  </button>\
+                                </div>\
+                              </td>\
+                            </tr>\
+                          ))\}\
+                        </tbody>\
+                      </table>\
+                    </div>\
+                  </div>\
+                </div>\
+              </div>\
+            ) : null\}\
+\
+            \{masterTab === "menu" ? (\
+              <div className="grid gap-6 lg:grid-cols-3">\
+                <div className="space-y-6 lg:col-span-1">\
+                  <div className=\{panelClass\}>\
+                    <h3 className="text-lg font-semibold text-slate-900">\
+                      \{menuForm.id ? "Edit menu item" : "Add menu item"\}\
+                    </h3>\
+                    <div className="mt-5 space-y-4">\
+                      <div>\
+                        <label className="mb-2 block text-sm font-medium text-slate-700">Menu item</label>\
+                        <input\
+                          value=\{menuForm.name\}\
+                          onChange=\{(event) => setMenuForm((current) => (\{ ...current, name: event.target.value \}))\}\
+                          placeholder="Ex: Chicken biryani"\
+                          className=\{inputClass\}\
+                        />\
+                      </div>\
+                      <div>\
+                        <label className="mb-2 block text-sm font-medium text-slate-700">Selling price (\uc0\u8377 )</label>\
+                        <input\
+                          type="number"\
+                          min="0"\
+                          step="0.01"\
+                          value=\{menuForm.price\}\
+                          onChange=\{(event) => setMenuForm((current) => (\{ ...current, price: event.target.value \}))\}\
+                          placeholder="Ex: 199"\
+                          className=\{inputClass\}\
+                        />\
+                      </div>\
+                    </div>\
+                    <div className="mt-5 flex flex-wrap gap-3">\
+                      <button type="button" onClick=\{handleSaveMenuItem\} className=\{primaryButtonClass\}>\
+                        \{menuForm.id ? "Update menu" : "Save menu item"\}\
+                      </button>\
+                      <button type="button" onClick=\{resetMenuForm\} className=\{secondaryButtonClass\}>\
+                        Clear form\
+                      </button>\
+                    </div>\
+                  </div>\
+\
+                  <div className=\{panelClass\}>\
+                    <h3 className="text-lg font-semibold text-slate-900">Menu summary</h3>\
+                    <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-1 xl:grid-cols-2">\
+                      <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">\
+                        <p className="text-sm text-slate-500">Total menu items</p>\
+                        <p className="mt-2 text-2xl font-semibold text-slate-900">\{menuItems.length\}</p>\
+                      </div>\
+                      <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">\
+                        <p className="text-sm text-slate-500">Average selling price</p>\
+                        <p className="mt-2 text-2xl font-semibold text-slate-900">\
+                          \{formatCurrency(\
+                            menuItems.length\
+                              ? menuItems.reduce((total, item) => total + item.price, 0) / menuItems.length\
+                              : 0,\
+                          )\}\
+                        </p>\
+                      </div>\
+                    </div>\
+                  </div>\
+                </div>\
+\
+                <div className=\{`lg:col-span-2 $\{panelClass\}`\}>\
+                  <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">\
+                    <div>\
+                      <h3 className="text-lg font-semibold text-slate-900">Menu price list</h3>\
+                      <p className="mt-1 text-sm text-slate-500">Alphabetically sorted selling prices</p>\
+                    </div>\
+                    <input\
+                      value=\{menuSearch\}\
+                      onChange=\{(event) => setMenuSearch(event.target.value)\}\
+                      placeholder="Search menu item"\
+                      className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-500 focus:ring-4 focus:ring-slate-200 md:max-w-xs"\
+                    />\
+                  </div>\
+\
+                  \{/* Mobile Card View */\}\
+                  <div className="mt-5 space-y-3 sm:hidden">\
+                    \{filteredMenuItems.map((item) => (\
+                      <div key=\{item.id\} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">\
+                        <div className="flex items-center justify-between">\
+                          <div>\
+                            <p className="font-semibold text-slate-900">\{item.name\}</p>\
+                            <p className="text-sm text-slate-500">\{formatCurrency(item.price)\}</p>\
+                          </div>\
+                          <div className="flex gap-2">\
+                            <button\
+                              type="button"\
+                              onClick=\{() => setMenuForm(\{ id: item.id, name: item.name, price: String(item.price) \})\}\
+                              className="rounded-xl bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-200"\
+                            >\
+                              Edit\
+                            </button>\
+                            <button\
+                              type="button"\
+                              onClick=\{() => handleDeleteMenuItem(item.id)\}\
+                              className="rounded-xl bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-100"\
+                            >\
+                              Delete\
+                            </button>\
+                          </div>\
+                        </div>\
+                      </div>\
+                    ))\}\
+                  </div>\
+\
+                  \{/* Desktop Table View */\}\
+                  <div className="mt-5 hidden overflow-hidden rounded-2xl border border-slate-200 sm:block">\
+                    <div className="max-h-[640px] overflow-auto">\
+                      <table className="min-w-full divide-y divide-slate-200 text-sm">\
+                        <thead className="sticky top-0 bg-slate-50">\
+                          <tr>\
+                            <th className="px-4 py-3 text-left font-semibold text-slate-600">Menu item</th>\
+                            <th className="px-4 py-3 text-left font-semibold text-slate-600">Price</th>\
+                            <th className="px-4 py-3 text-right font-semibold text-slate-600">Actions</th>\
+                          </tr>\
+                        </thead>\
+                        <tbody className="divide-y divide-slate-100 bg-white">\
+                          \{filteredMenuItems.map((item) => (\
+                            <tr key=\{item.id\} className="hover:bg-slate-50">\
+                              <td className="px-4 py-3 font-medium text-slate-900">\{item.name\}</td>\
+                              <td className="px-4 py-3 text-slate-600">\{formatCurrency(item.price)\}</td>\
+                              <td className="px-4 py-3">\
+                                <div className="flex justify-end gap-2">\
+                                  <button\
+                                    type="button"\
+                                    onClick=\{() => setMenuForm(\{ id: item.id, name: item.name, price: String(item.price) \})\}\
+                                    className=\{secondaryButtonClass\}\
+                                  >\
+                                    Edit\
+                                  </button>\
+                                  <button\
+                                    type="button"\
+                                    onClick=\{() => handleDeleteMenuItem(item.id)\}\
+                                    className=\{dangerButtonClass\}\
+                                  >\
+                                    Delete\
+                                  </button>\
+                                </div>\
+                              </td>\
+                            </tr>\
+                          ))\}\
+                        </tbody>\
+                      </table>\
+                    </div>\
+                  </div>\
+                </div>\
+              </div>\
+            ) : null\}\
+          </section>\
+        ) : null\}\
+\
+        \{tab === "customers" ? (\
+          <section className="grid gap-6 lg:grid-cols-3">\
+            <div className="space-y-6 lg:col-span-1">\
+              <div className=\{panelClass\}>\
+                <h2 className="text-2xl font-semibold text-slate-900">Customer database</h2>\
+                <p className="mt-1 text-sm text-slate-500">\
+                  Add customers once and reuse name, phone and address in invoices and quotes.\
+                </p>\
+                <div className="mt-5 space-y-4">\
+                  <div>\
+                    <label className="mb-2 block text-sm font-medium text-slate-700">Customer name</label>\
+                    <input\
+                      value=\{customerForm.name\}\
+                      onChange=\{(event) => setCustomerForm((current) => (\{ ...current, name: event.target.value \}))\}\
+                      placeholder="Ex: Mr. Karthick"\
+                      className=\{inputClass\}\
+                    />\
+                  </div>\
+                  <div>\
+                    <label className="mb-2 block text-sm font-medium text-slate-700">Phone</label>\
+                    <input\
+                      value=\{customerForm.phone\}\
+                      onChange=\{(event) => setCustomerForm((current) => (\{ ...current, phone: event.target.value \}))\}\
+                      placeholder="Ex: 9884716338"\
+                      className=\{inputClass\}\
+                    />\
+                  </div>\
+                  <div>\
+                    <label className="mb-2 block text-sm font-medium text-slate-700">Address</label>\
+                    <textarea\
+                      value=\{customerForm.address\}\
+                      onChange=\{(event) => setCustomerForm((current) => (\{ ...current, address: event.target.value \}))\}\
+                      placeholder="Customer address"\
+                      className=\{textareaClass\}\
+                    />\
+                  </div>\
+                  <div>\
+                    <label className="mb-2 block text-sm font-medium text-slate-700">Notes</label>\
+                    <textarea\
+                      value=\{customerForm.notes\}\
+                      onChange=\{(event) => setCustomerForm((current) => (\{ ...current, notes: event.target.value \}))\}\
+                      placeholder="Landmark, order preference, comments"\
+                      className=\{textareaClass\}\
+                    />\
+                  </div>\
+                </div>\
+                <div className="mt-5 flex flex-wrap gap-3">\
+                  <button type="button" onClick=\{handleSaveCustomer\} className=\{primaryButtonClass\}>\
+                    \{customerForm.id ? "Update customer" : "Save customer"\}\
+                  </button>\
+                  <button type="button" onClick=\{resetCustomerForm\} className=\{secondaryButtonClass\}>\
+                    Clear form\
+                  </button>\
+                </div>\
+              </div>\
+            </div>\
+\
+            <div className=\{`lg:col-span-2 $\{panelClass\}`\}>\
+              <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">\
+                <div>\
+                  <h3 className="text-lg font-semibold text-slate-900">Saved customers</h3>\
+                  <p className="mt-1 text-sm text-slate-500">\
+                    Duplicate names are shown with phone and address so you can choose the correct person.\
+                  </p>\
+                </div>\
+                <input\
+                  value=\{customerSearch\}\
+                  onChange=\{(event) => setCustomerSearch(event.target.value)\}\
+                  placeholder="Search name, phone or address"\
+                  className="w-full rounded-2xl border border-slate-300 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition focus:border-slate-500 focus:ring-4 focus:ring-slate-200 md:max-w-xs"\
+                />\
+              </div>\
+\
+              <div className="mt-5 space-y-3">\
+                \{filteredCustomers.map((customer) => (\
+                  <div key=\{customer.id\} className="rounded-2xl border border-slate-200 bg-slate-50 p-4">\
+                    <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">\
+                      <div className="space-y-1">\
+                        <p className="font-semibold text-slate-900">\{customer.name\}</p>\
+                        <p className="text-sm text-slate-600">\{customer.phone || "No phone"\}</p>\
+                        <p className="text-sm leading-6 text-slate-600">\{customer.address || "No address"\}</p>\
+                        \{customer.notes ? <p className="text-sm text-slate-500">\{customer.notes\}</p> : null\}\
+                      </div>\
+                      <div className="flex flex-wrap gap-2">\
+                        <button\
+                          type="button"\
+                          onClick=\{() => setCustomerForm(customer)\}\
+                          className=\{secondaryButtonClass\}\
+                        >\
+                          Edit\
+                        </button>\
+                        <button\
+                          type="button"\
+                          onClick=\{() => handleDeleteCustomer(customer.id)\}\
+                          className=\{dangerButtonClass\}\
+                        >\
+                          Delete\
+                        </button>\
+                      </div>\
+                    </div>\
+                  </div>\
+                ))\}\
+              </div>\
+            </div>\
+          </section>\
+        ) : null\}\
+\
+        \{tab === "costing" ? (\
+          <section className="grid gap-6 xl:grid-cols-3">\
+            <div className="space-y-6 xl:col-span-2">\
+              <div className=\{panelClass\}>\
+                <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">\
+                  <div>\
+                    <h2 className="text-2xl font-semibold text-slate-900">Recipe costing</h2>\
+                    <p className="mt-1 text-sm text-slate-500">\
+                      Use the dropdown units below. Supported conversions calculate automatically from master rates.\
+                    </p>\
+                  </div>\
+                  <button type="button" onClick=\{resetRecipeDraft\} className=\{secondaryButtonClass\}>\
+                    New recipe\
+                  </button>\
+                </div>\
+\
+                <div className="mt-6 grid gap-4 md:grid-cols-3">\
+                  <div>\
+                    <label className="mb-2 block text-sm font-medium text-slate-700">Recipe name</label>\
+                    <input\
+                      value=\{recipeName\}\
+                      onChange=\{(event) => setRecipeName(event.target.value)\}\
+                      placeholder="Ex: Chicken biryani"\
+                      className=\{inputClass\}\
+                    />\
+                  </div>\
+                  <div>\
+                    <label className="mb-2 block text-sm font-medium text-slate-700">Batch label</label>\
+                    <input\
+                      value=\{recipeBatchLabel\}\
+                      onChange=\{(event) => setRecipeBatchLabel(event.target.value)\}\
+                      placeholder="Ex: 1 kg, 1 tray, 1 batch"\
+                      className=\{inputClass\}\
+                    />\
+                  </div>\
+                  <div>\
+                    <label className="mb-2 block text-sm font-medium text-slate-700">Serves</label>\
+                    <input\
+                      type="number"\
+                      min="1"\
+                      step="1"\
+                      value=\{recipeServings\}\
+                      onChange=\{(event) => setRecipeServings(event.target.value)\}\
+                      className=\{inputClass\}\
+                    />\
+                  </div>\
+                </div>\
+\
+                <div className="mt-4">\
+                  <label className="mb-2 block text-sm font-medium text-slate-700">Recipe notes</label>\
+                  <textarea\
+                    value=\{recipeNotes\}\
+                    onChange=\{(event) => setRecipeNotes(event.target.value)\}\
+                    placeholder="Preparation notes, batch remarks, serving note"\
+                    className=\{textareaClass\}\
+                  />\
+                </div>\
+\
+                <div className="mt-6 overflow-hidden rounded-2xl border border-slate-200">\
+                  <div className="overflow-auto mobile-table-scroll">\
+                    <table className="min-w-[800px] divide-y divide-slate-200 text-sm">\
+                      <thead className="bg-slate-50">\
+                        <tr>\
+                          <th className="px-4 py-3 text-left font-semibold text-slate-600">Ingredient</th>\
+                          <th className="px-4 py-3 text-left font-semibold text-slate-600 w-24">Qty</th>\
+                          <th className="px-4 py-3 text-left font-semibold text-slate-600 w-28">Unit</th>\
+                          <th className="px-4 py-3 text-left font-semibold text-slate-600">Master unit</th>\
+                          <th className="px-4 py-3 text-left font-semibold text-slate-600">Rate</th>\
+                          <th className="px-4 py-3 text-left font-semibold text-slate-600">Cost</th>\
+                          <th className="px-4 py-3 text-right font-semibold text-slate-600">Action</th>\
+                        </tr>\
+                      </thead>\
+                      <tbody className="divide-y divide-slate-100 bg-white">\
+                        \{computedRecipeLines.map((line) => (\
+                          <tr key=\{line.id\}>\
+                            <td className="px-4 py-3">\
+                              <select\
+                                value=\{line.ingredientId\}\
+                                onChange=\{(event) => updateRecipeLine(line.id, \{ ingredientId: event.target.value \})\}\
+                                className=\{inputClass\}\
+                              >\
+                                <option value="">Select ingredient</option>\
+                                \{ingredients.map((ingredient) => (\
+                                  <option key=\{ingredient.id\} value=\{ingredient.id\}>\
+                                    \{ingredient.name\}\
+                                  </option>\
+                                ))\}\
+                              </select>\
+                            </td>\
+                            <td className="px-4 py-3">\
+                              <input\
+                                type="number"\
+                                min="0"\
+                                step="0.001"\
+                                value=\{line.quantity\}\
+                                onChange=\{(event) =>\
+                                  updateRecipeLine(line.id, \{\
+                                    quantity: Math.max(0, Number(event.target.value) || 0),\
+                                  \})\
+                                \}\
+                                className=\{inputClass\}\
+                              />\
+                            </td>\
+                            <td className="px-4 py-3">\
+                              <select\
+                                value=\{line.unit\}\
+                                onChange=\{(event) => updateRecipeLine(line.id, \{ unit: event.target.value \})\}\
+                                className=\{inputClass\}\
+                              >\
+                                \{RECIPE_UNIT_OPTIONS.map((unit) => (\
+                                  <option key=\{unit\} value=\{unit\}>\
+                                    \{unit\}\
+                                  </option>\
+                                ))\}\
+                              </select>\
+                            </td>\
+                            <td className="px-4 py-3 text-slate-600">\{line.ingredient?.unit ?? "-"\}</td>\
+                            <td className="px-4 py-3 text-slate-600">\
+                              \{line.ingredient ? `$\{formatCurrency(line.rate)\} / $\{line.ingredient.unit\}` : "-"\}\
+                            </td>\
+                            <td className="px-4 py-3 font-medium text-slate-900">\
+                              \{line.ingredient && line.convertedQuantity === null\
+                                ? "Unit mismatch"\
+                                : formatCurrency(line.lineCost)\}\
+                            </td>\
+                            <td className="px-4 py-3 text-right">\
+                              <button\
+                                type="button"\
+                                onClick=\{() => removeRecipeLine(line.id)\}\
+                                className=\{dangerButtonClass\}\
+                              >\
+                                Remove\
+                              </button>\
+                            </td>\
+                          </tr>\
+                        ))\}\
+                      </tbody>\
+                    </table>\
+                  </div>\
+                </div>\
+\
+                <div className="mt-5 flex flex-wrap gap-3">\
+                  <button type="button" onClick=\{addRecipeLine\} className=\{secondaryButtonClass\}>\
+                    Add ingredient line\
+                  </button>\
+                </div>\
+\
+                <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-4">\
+                  <div>\
+                    <label className="mb-2 block text-sm font-medium text-slate-700">Miscellaneous cost</label>\
+                    <input\
+                      type="number"\
+                      min="0"\
+                      step="0.01"\
+                      value=\{recipeMiscCost\}\
+                      onChange=\{(event) => setRecipeMiscCost(event.target.value)\}\
+                      placeholder="Enter amount"\
+                      className=\{inputClass\}\
+                    />\
+                  </div>\
+                  <div>\
+                    <label className="mb-2 block text-sm font-medium text-slate-700">Packaging cost</label>\
+                    <input\
+                      type="number"\
+                      min="0"\
+                      step="0.01"\
+                      value=\{recipePackagingCost\}\
+                      onChange=\{(event) => setRecipePackagingCost(event.target.value)\}\
+                      placeholder="Enter amount"\
+                      className=\{inputClass\}\
+                    />\
+                  </div>\
+                  <div>\
+                    <label className="mb-2 block text-sm font-medium text-slate-700">Profit</label>\
+                    <input\
+                      value=\{`$\{PROFIT_PERCENT\}% of subtotal = $\{formatCurrency(recipeProfitAmount)\}`\}\
+                      readOnly\
+                      className=\{`$\{inputClass\} bg-slate-50`\}\
+                    />\
+                  </div>\
+                  <div>\
+                    <label className="mb-2 block text-sm font-medium text-slate-700">Final amount</label>\
+                    <input value=\{formatCurrency(recipeFinalAmount)\} readOnly className=\{`$\{inputClass\} bg-slate-50`\} />\
+                  </div>\
+                </div>\
+\
+                <div className="mt-6 flex flex-wrap gap-3">\
+                  <button type="button" onClick=\{saveRecipe\} className=\{primaryButtonClass\}>\
+                    \{editingRecipeId ? "Update recipe" : "Save recipe"\}\
+                  </button>\
+                  <button\
+                    type="button"\
+                    onClick=\{() => \{\
+                      const draft = buildRecipeRecord();\
+                      if (draft) \{\
+                        downloadRecipePdf(draft);\
+                      \}\
+                    \}\}\
+                    className=\{secondaryButtonClass\}\
+                  >\
+                    Download PDF\
+                  </button>\
+                  <button type="button" onClick=\{resetRecipeDraft\} className=\{secondaryButtonClass\}>\
+                    New recipe\
+                  </button>\
+                </div>\
+              </div>\
+            </div>\
+\
+            <div className="space-y-6 xl:col-span-1">\
+              <div className=\{panelClass\}>\
+                <h3 className="text-lg font-semibold text-slate-900">Cost summary</h3>\
+                <div className="mt-4 space-y-3">\
+                  <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">\
+                    <span className="text-sm text-slate-600">Ingredient cost</span>\
+                    <span className="font-semibold text-slate-900">\{formatCurrency(recipeIngredientCost)\}</span>\
+                  </div>\
+                  <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">\
+                    <span className="text-sm text-slate-600">Miscellaneous cost</span>\
+                    <span className="font-semibold text-slate-900">\{formatCurrency(recipeMiscValue)\}</span>\
+                  </div>\
+                  <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">\
+                    <span className="text-sm text-slate-600">Packaging cost</span>\
+                    <span className="font-semibold text-slate-900">\{formatCurrency(recipePackagingValue)\}</span>\
+                  </div>\
+                  <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">\
+                    <span className="text-sm text-slate-600">Subtotal</span>\
+                    <span className="font-semibold text-slate-900">\{formatCurrency(recipeSubtotal)\}</span>\
+                  </div>\
+                  <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">\
+                    <span className="text-sm text-slate-600">Profit (\{PROFIT_PERCENT\}%)</span>\
+                    <span className="font-semibold text-slate-900">\{formatCurrency(recipeProfitAmount)\}</span>\
+                  </div>\
+                  <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">\
+                    <span className="text-sm text-slate-600">Final amount</span>\
+                    <span className="font-semibold text-slate-900">\{formatCurrency(recipeFinalAmount)\}</span>\
+                  </div>\
+                  <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3">\
+                    <span className="text-sm text-slate-600">Cost per serving</span>\
+                    <span className="font-semibold text-slate-900">\{formatCurrency(recipeCostPerServing)\}</span>\
+                  </div>\
+                </div>\
+                <div className="mt-4 rounded-2xl border border-sky-200 bg-sky-50 p-4 text-sm leading-6 text-sky-700">\
+                  Example: Chicken \uc0\u8377 240 per Kg and quantity 0.5 kg will calculate \u8377 120 automatically.\
+                </div>\
+              </div>\
+\
+              \{sharedDocument?.type === "recipe" ? (\
+                <div className=\{panelClass\}>\
+                  <div className="flex items-center justify-between gap-3">\
+                    <div>\
+                      <h3 className="text-lg font-semibold text-slate-900">Shared recipe preview</h3>\
+                      <p className="mt-1 text-sm text-slate-500">Loaded from a share link</p>\
+                    </div>\
+                    <button type="button" onClick=\{clearSharePreview\} className=\{secondaryButtonClass\}>\
+                      Clear\
+                    </button>\
+                  </div>\
+                  <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4">\
+                    <p className="font-semibold text-slate-900">\{sharedDocument.data.name\}</p>\
+                    <p className="mt-1 text-sm text-slate-500">\
+                      \{sharedDocument.data.batchLabel\} \'95 serves \{sharedDocument.data.servings\}\
+                    </p>\
+                    <p className="mt-3 text-sm font-medium text-slate-900">\
+                      Final amount: \{formatCurrency(sharedDocument.data.finalAmount)\}\
+                    </p>\
+                  </div>\
+                  <div className="mt-4 flex flex-wrap gap-3">\
+                    <button type="button" onClick=\{importSharedRecipe\} className=\{primaryButtonClass\}>\
+                      Import recipe\
+                    </button>\
+                    <button\
+                      type="button"\
+                      onClick=\{() => downloadRecipePdf(sharedDocument.data)\}\
+                      className=\{secondaryButtonClass\}\
+                    >\
+                      Download PDF\
+                    </button>\
+                  </div>\
+                </div>\
+              ) : null\}\
+\
+              <div className=\{panelClass\}>\
+                <div className="flex items-center justify-between gap-4">\
+                  <div>\
+                    <h3 className="text-lg font-semibold text-slate-900">Recipe master summary</h3>\
+                    <p className="mt-1 text-sm text-slate-500">Saved recipes ready for quote and costing reuse</p>\
+                  </div>\
+                  <span className=\{mutedBadgeClass\}>\{recipes.length\} saved</span>\
+                </div>\
+\
+                <div className="mt-4 space-y-3">\
+                  \{sortedRecipes.length === 0 ? (\
+                    <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-6 text-sm text-slate-500">\
+                      No recipes saved yet.\
+                    </div>\
+                  ) : (\
+                    sortedRecipes.map((recipe) => (\
+                      <details key=\{recipe.id\} className="rounded-2xl border border-slate-200 bg-slate-50 p-4">\
+                        <summary className="cursor-pointer list-none">\
+                          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">\
+                            <div>\
+                              <p className="font-semibold text-slate-900">\{recipe.name\}</p>\
+                              <p className="text-sm text-slate-500">\
+                                \{recipe.batchLabel\} \'95 serves \{recipe.servings\}\
+                              </p>\
+                            </div>\
+                            <div className="text-right">\
+                              <p className="font-semibold text-slate-900">\{formatCurrency(recipe.finalAmount)\}</p>\
+                              <p className="text-sm text-slate-500">\
+                                \{formatCurrency(recipe.costPerServing)\} / serving\
+                              </p>\
+                            </div>\
+                          </div>\
+                        </summary>\
+                        <div className="mt-4 space-y-3 border-t border-slate-200 pt-4">\
+                          <div className="grid gap-2 text-sm text-slate-600">\
+                            <p>Ingredient cost: \{formatCurrency(recipe.ingredientCost)\}</p>\
+                            <p>Miscellaneous: \{formatCurrency(recipe.miscCost)\}</p>\
+                            <p>Packaging: \{formatCurrency(recipe.packagingCost)\}</p>\
+                            <p>Profit (\{recipe.profitPercent\}%): \{formatCurrency(recipe.profitAmount)\}</p>\
+                          </div>\
+                          <div className="flex flex-wrap gap-2">\
+                            <button type="button" onClick=\{() => loadRecipeToDraft(recipe)\} className=\{secondaryButtonClass\}>\
+                              Edit\
+                            </button>\
+                            <button type="button" onClick=\{() => duplicateRecipeToDraft(recipe)\} className=\{secondaryButtonClass\}>\
+                              Duplicate\
+                            </button>\
+                            <button type="button" onClick=\{() => loadQuoteFromRecipe(recipe)\} className=\{secondaryButtonClass\}>\
+                              Create quote\
+                            </button>\
+                            <button type="button" onClick=\{() => downloadRecipePdf(recipe)\} className=\{secondaryButtonClass\}>\
+                              PDF\
+                            </button>\
+                            <button type="button" onClick=\{() => void copyShareLink("recipe", recipe)\} className=\{secondaryButtonClass\}>\
+                              Share link\
+                            </button>\
+                            <button type="button" onClick=\{() => deleteRecipe(recipe.id)\} className=\{dangerButtonClass\}>\
+                              Delete\
+                            </button>\
+                          </div>\
+                        </div>\
+                      </details>\
+                    ))\
+                  )\}\
+                </div>\
+              </div>\
+            </div>\
+          </section>\
+        ) : null\}\
+\
+        \{tab === "quotes" ? (\
+          <section className="grid gap-6 xl:grid-cols-3">\
+            <div className="space-y-6 xl:col-span-2">\
+              <div className=\{panelClass\}>\
+                <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">\
+                  <div>\
+                    <h2 className="text-2xl font-semibold text-slate-900">Bulk order quote</h2>\
+                    <p className="mt-1 text-sm text-slate-500">\
+                      Select a saved recipe and enter requested people count to calculate a customer quote.\
+                    </p>\
+                  </div>\
+                  <button type="button" onClick=\{resetQuoteDraft\} className=\{secondaryButtonClass\}>\
+                    New quote\
+                  </button>\
+                </div>\
+\
+                <div className="mt-6 grid gap-4 md:grid-cols-2">\
+                  <div>\
+                    <label className="mb-2 block text-sm font-medium text-slate-700">Saved recipe</label>\
+                    <select\
+                      value=\{quoteRecipeId\}\
+                      onChange=\{(event) => setQuoteRecipeId(event.target.value)\}\
+                      className=\{inputClass\}\
+                    >\
+                      <option value="">Select recipe master</option>\
+                      \{sortedRecipes.map((recipe) => (\
+                        <option key=\{recipe.id\} value=\{recipe.id\}>\
+                          \{recipe.name\} \'95 \{recipe.batchLabel\} \'95 serves \{recipe.servings\}\
+                        </option>\
+                      ))\}\
+                    </select>\
+                  </div>\
+                  <div>\
+                    <label className="mb-2 block text-sm font-medium text-slate-700">Requested people</label>\
+                    <input\
+                      type="number"\
+                      min="1"\
+                      step="1"\
+                      value=\{quoteRequestedServings\}\
+                      onChange=\{(event) => setQuoteRequestedServings(event.target.value)\}\
+                      placeholder="Ex: 30"\
+                      className=\{inputClass\}\
+                    />\
+                  </div>\
+                </div>\
+\
+                <div className="mt-6 rounded-2xl border border-slate-200 bg-slate-50 p-4">\
+                  <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">\
+                    <div>\
+                      <h3 className="text-lg font-semibold text-slate-900">Customer details</h3>\
+                      <p className="mt-1 text-sm text-slate-500">\
+                        Search and select an existing customer or type manually.\
+                      </p>\
+                    </div>\
+                  </div>\
+                  <div className="mt-4 grid gap-4 md:grid-cols-2">\
+                    <input\
+                      value=\{quoteCustomerSearch\}\
+                      onChange=\{(event) => setQuoteCustomerSearch(event.target.value)\}\
+                      placeholder="Search saved customers"\
+                      className=\{inputClass\}\
+                    />\
+                    <select\
+                      defaultValue=""\
+                      onChange=\{(event) => \{\
+                        const customer = customers.find((item) => item.id === event.target.value);\
+                        if (customer) \{\
+                          applyCustomerToQuote(customer);\
+                        \}\
+                      \}\}\
+                      className=\{inputClass\}\
+                    >\
+                      <option value="">Choose saved customer</option>\
+                      \{quoteCustomerMatches.map((customer) => (\
+                        <option key=\{customer.id\} value=\{customer.id\}>\
+                          \{customerOptionLabel(customer)\}\
+                        </option>\
+                      ))\}\
+                    </select>\
+                  </div>\
+                  <div className="mt-4 grid gap-4 md:grid-cols-2">\
+                    <div>\
+                      <label className="mb-2 block text-sm font-medium text-slate-700">Customer name</label>\
+                      <input\
+                        value=\{quoteCustomerName\}\
+                        onChange=\{(event) => setQuoteCustomerName(event.target.value)\}\
+                        className=\{inputClass\}\
+                      />\
+                    </div>\
+                    <div>\
+                      <label className="mb-2 block text-sm font-medium text-slate-700">Phone</label>\
+                      <input\
+                        value=\{quotePhone\}\
+                        onChange=\{(event) => setQuotePhone(event.target.value)\}\
+                        className=\{inputClass\}\
+                      />\
+                    </div>\
+                  </div>\
+                  <div className="mt-4 grid gap-4 md:grid-cols-2">\
+                    <div>\
+                      <label className="mb-2 block text-sm font-medium text-slate-700">Event date</label>\
+                      <input\
+                        type="date"\
+                        value=\{quoteEventDate\}\
+                        onChange=\{(event) => setQuoteEventDate(event.target.value)\}\
+                        className=\{inputClass\}\
+                      />\
+                    </div>\
+                    <div>\
+                      <label className="mb-2 block text-sm font-medium text-slate-700">Address</label>\
+                      <input\
+                        value=\{quoteAddress\}\
+                        onChange=\{(event) => setQuoteAddress(event.target.value)\}\
+                        className=\{inputClass\}\
+                      />\
+                    </div>\
+                  </div>\
+                  <div className="mt-4">\
+                    <label className="mb-2 block text-sm font-medium text-slate-700">Notes</label>\
+                    <textarea\
+                      value=\{quoteNotes\}\
+                      onChange=\{(event) => setQuoteNotes(event.target.value)\}\
+                      placeholder="Bulk order notes or custom requirements"\
+                      className=\{textareaClass\}\
+                    />\
+                  </div>\
+                </div>\
+\
+                <div className="mt-6 flex flex-wrap gap-3">\
+                  <button type="button" onClick=\{saveQuote\} className=\{primaryButtonClass\}>\
+                    Save quote\
+                  </button>\
+                  <button\
+                    type="button"\
+                    onClick=\{() => \{\
+                      const liveQuote = buildQuoteRecord();\
+                      if (liveQuote) \{\
+                        downloadQuotePdf(liveQuote);\
+                      \}\
+                    \}\}\
+                    className=\{secondaryButtonClass\}\
+                  >\
+                    Download live PDF\
+                  </button>\
+                  <button\
+                    type="button"\
+                    onClick=\{() => \{\
+                      const liveQuote = buildQuoteRecord();\
+                      if (liveQuote) \{\
+                        sendQuoteToWhatsApp(liveQuote);\
+                      \}\
+                    \}\}\
+                    className=\{secondaryButtonClass\}\
+                  >\
+                    Send live WhatsApp\
+                  </button>\
+                </div>\
+              </div>\
+            </div>\
+\
+            <div className="space-y-6 xl:col-span-1">\
+              <div className=\{panelClass\}>\
+                <h3 className="text-lg font-semibold text-slate-900">Live quote summary</h3>\
+                \{selectedQuoteRecipe ? (\
+                  <div className="mt-4 space-y-3 text-sm">\
+                    <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">\
+                      <p className="font-semibold text-slate-900">\{selectedQuoteRecipe.name\}</p>\
+                      <p className="mt-1 text-slate-500">\
+                        \{selectedQuoteRecipe.batchLabel\} serves \{selectedQuoteRecipe.servings\}\
+                      </p>\
+                    </div>\
+                    <div className="space-y-2 rounded-2xl border border-slate-200 bg-slate-50 p-4">\
+                      <div className="flex items-center justify-between">\
+                        <span className="text-slate-600">Requested people</span>\
+                        <span className="font-medium text-slate-900">\{quoteRequestedServingsValue || 0\}</span>\
+                      </div>\
+                      <div className="flex items-center justify-between">\
+                        <span className="text-slate-600">Scale factor</span>\
+                        <span className="font-medium text-slate-900">\{quoteScaleFactor.toFixed(2)\}x</span>\
+                      </div>\
+                      <div className="flex items-center justify-between">\
+                        <span className="text-slate-600">Ingredient cost</span>\
+                        <span className="font-medium text-slate-900">\{formatCurrency(quoteIngredientCost)\}</span>\
+                      </div>\
+                      <div className="flex items-center justify-between">\
+                        <span className="text-slate-600">Miscellaneous</span>\
+                        <span className="font-medium text-slate-900">\{formatCurrency(quoteMiscCost)\}</span>\
+                      </div>\
+                      <div className="flex items-center justify-between">\
+                        <span className="text-slate-600">Packaging</span>\
+                        <span className="font-medium text-slate-900">\{formatCurrency(quotePackagingCost)\}</span>\
+                      </div>\
+                      <div className="flex items-center justify-between">\
+                        <span className="text-slate-600">Profit (\{PROFIT_PERCENT\}%)</span>\
+                        <span className="font-medium text-slate-900">\{formatCurrency(quoteProfitAmount)\}</span>\
+                      </div>\
+                      <div className="flex items-center justify-between border-t border-slate-200 pt-3 text-base">\
+                        <span className="font-semibold text-slate-900">Final quote amount</span>\
+                        <span className="font-semibold text-slate-900">\{formatCurrency(quoteFinalAmount)\}</span>\
+                      </div>\
+                    </div>\
+                  </div>\
+                ) : (\
+                  <div className="mt-4 rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-6 text-sm text-slate-500">\
+                    Select a recipe to see quote calculation.\
+                  </div>\
+                )\}\
+              </div>\
+\
+              \{sharedDocument?.type === "quote" ? (\
+                <div className=\{panelClass\}>\
+                  <div className="flex items-center justify-between gap-3">\
+                    <div>\
+                      <h3 className="text-lg font-semibold text-slate-900">Shared quote preview</h3>\
+                      <p className="mt-1 text-sm text-slate-500">Loaded from a share link</p>\
+                    </div>\
+                    <button type="button" onClick=\{clearSharePreview\} className=\{secondaryButtonClass\}>\
+                      Clear\
+                    </button>\
+                  </div>\
+                  <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4">\
+                    <p className="font-semibold text-slate-900">\{sharedDocument.data.quoteNo\}</p>\
+                    <p className="mt-1 text-sm text-slate-500">\{sharedDocument.data.recipeName\}</p>\
+                    <p className="mt-3 text-sm font-medium text-slate-900">\
+                      \{formatCurrency(sharedDocument.data.finalAmount)\}\
+                    </p>\
+                  </div>\
+                  <div className="mt-4 flex flex-wrap gap-3">\
+                    <button type="button" onClick=\{importSharedQuote\} className=\{primaryButtonClass\}>\
+                      Import quote\
+                    </button>\
+                    <button\
+                      type="button"\
+                      onClick=\{() => downloadQuotePdf(sharedDocument.data)\}\
+                      className=\{secondaryButtonClass\}\
+                    >\
+                      Download PDF\
+                    </button>\
+                  </div>\
+                </div>\
+              ) : null\}\
+\
+              <div className=\{panelClass\}>\
+                <div className="flex items-center justify-between gap-4">\
+                  <div>\
+                    <h3 className="text-lg font-semibold text-slate-900">Saved quotes</h3>\
+                    <p className="mt-1 text-sm text-slate-500">Bulk order quotations ready to share</p>\
+                  </div>\
+                  <span className=\{mutedBadgeClass\}>\{quotes.length\} saved</span>\
+                </div>\
+\
+                <div className="mt-4 space-y-3">\
+                  \{sortedQuotes.length === 0 ? (\
+                    <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-6 text-sm text-slate-500">\
+                      No saved quotes yet.\
+                    </div>\
+                  ) : (\
+                    sortedQuotes.map((quote) => (\
+                      <div key=\{quote.id\} className="rounded-2xl border border-slate-200 bg-slate-50 p-4">\
+                        <div className="flex items-start justify-between gap-4">\
+                          <div>\
+                            <p className="font-semibold text-slate-900">\{quote.quoteNo\}</p>\
+                            <p className="text-sm text-slate-500">\
+                              \{quote.customerName\} \'95 \{quote.recipeName\}\
+                            </p>\
+                          </div>\
+                          <p className="font-semibold text-slate-900">\{formatCurrency(quote.finalAmount)\}</p>\
+                        </div>\
+                        <div className="mt-4 flex flex-wrap gap-2">\
+                          <button type="button" onClick=\{() => downloadQuotePdf(quote)\} className=\{secondaryButtonClass\}>\
+                            PDF\
+                          </button>\
+                          <button type="button" onClick=\{() => sendQuoteToWhatsApp(quote)\} className=\{secondaryButtonClass\}>\
+                            WhatsApp\
+                          </button>\
+                          <button type="button" onClick=\{() => void copyShareLink("quote", quote)\} className=\{secondaryButtonClass\}>\
+                            Share link\
+                          </button>\
+                          <button type="button" onClick=\{() => deleteQuote(quote.id)\} className=\{dangerButtonClass\}>\
+                            Delete\
+                          </button>\
+                        </div>\
+                      </div>\
+                    ))\
+                  )\}\
+                </div>\
+              </div>\
+            </div>\
+          </section>\
+        ) : null\}\
+\
+        \{tab === "invoice" ? (\
+          <section className="grid gap-6 xl:grid-cols-3">\
+            <div className="space-y-6 xl:col-span-2">\
+              <div className=\{panelClass\}>\
+                <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">\
+                  <div>\
+                    <h2 className="text-2xl font-semibold text-slate-900">Invoice desk</h2>\
+                    <p className="mt-1 text-sm text-slate-500">\
+                      Tax removed as requested. Delivery invoices automatically move into delivery tracking.\
+                    </p>\
+                  </div>\
+                  <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">\
+                    Save & Send will open customer WhatsApp automatically.\
+                  </div>\
+                </div>\
+\
+                <div className="mt-6 grid gap-4 md:grid-cols-2">\
+                  <div>\
+                    <label className="mb-2 block text-sm font-medium text-slate-700">Invoice number</label>\
+                    <input value=\{invoiceNo\} readOnly className=\{`$\{inputClass\} bg-slate-50`\} />\
+                  </div>\
+                  <div>\
+                    <label className="mb-2 block text-sm font-medium text-slate-700">Search customer database</label>\
+                    <input\
+                      value=\{invoiceCustomerSearch\}\
+                      onChange=\{(event) => setInvoiceCustomerSearch(event.target.value)\}\
+                      placeholder="Search name, phone or address"\
+                      className=\{inputClass\}\
+                    />\
+                  </div>\
+                </div>\
+\
+                <div className="mt-4">\
+                  <label className="mb-2 block text-sm font-medium text-slate-700">Choose saved customer</label>\
+                  <select\
+                    defaultValue=""\
+                    onChange=\{(event) => \{\
+                      const customer = customers.find((item) => item.id === event.target.value);\
+                      if (customer) \{\
+                        applyCustomerToInvoice(customer);\
+                      \}\
+                    \}\}\
+                    className=\{inputClass\}\
+                  >\
+                    <option value="">Select customer</option>\
+                    \{invoiceCustomerMatches.map((customer) => (\
+                      <option key=\{customer.id\} value=\{customer.id\}>\
+                        \{customerOptionLabel(customer)\}\
+                      </option>\
+                    ))\}\
+                  </select>\
+                </div>\
+\
+                <div className="mt-4 grid gap-4 md:grid-cols-2">\
+                  <div>\
+                    <label className="mb-2 block text-sm font-medium text-slate-700">Customer name</label>\
+                    <input\
+                      value=\{customerName\}\
+                      onChange=\{(event) => setCustomerName(event.target.value)\}\
+                      className=\{inputClass\}\
+                    />\
+                  </div>\
+                  <div>\
+                    <label className="mb-2 block text-sm font-medium text-slate-700">Phone</label>\
+                    <input\
+                      value=\{customerPhone\}\
+                      onChange=\{(event) => setCustomerPhone(event.target.value)\}\
+                      className=\{inputClass\}\
+                    />\
+                  </div>\
+                </div>\
+\
+                <div className="mt-4 grid gap-4 md:grid-cols-3">\
+                  <div>\
+                    <label className="mb-2 block text-sm font-medium text-slate-700">Order type</label>\
+                    <select\
+                      value=\{orderType\}\
+                      onChange=\{(event) => setOrderType(event.target.value as OrderType)\}\
+                      className=\{inputClass\}\
+                    >\
+                      <option value="Delivery">Delivery</option>\
+                      <option value="Pickup">Pickup</option>\
+                      <option value="Dine-in">Dine-in</option>\
+                    </select>\
+                  </div>\
+                  <div>\
+                    <label className="mb-2 block text-sm font-medium text-slate-700">Payment status</label>\
+                    <select\
+                      value=\{paymentStatus\}\
+                      onChange=\{(event) => setPaymentStatus(event.target.value as PaymentStatus)\}\
+                      className=\{inputClass\}\
+                    >\
+                      <option value="Pending">Pending</option>\
+                      <option value="Paid">Paid</option>\
+                      <option value="Partial">Partial</option>\
+                    </select>\
+                  </div>\
+                  <div>\
+                    <label className="mb-2 block text-sm font-medium text-slate-700">Occasion</label>\
+                    <input\
+                      value=\{occasion\}\
+                      onChange=\{(event) => setOccasion(event.target.value)\}\
+                      placeholder="Party, lunch, dinner"\
+                      className=\{inputClass\}\
+                    />\
+                  </div>\
+                </div>\
+\
+                <div className="mt-4">\
+                  <label className="mb-2 block text-sm font-medium text-slate-700">Address</label>\
+                  <textarea\
+                    value=\{customerAddress\}\
+                    onChange=\{(event) => setCustomerAddress(event.target.value)\}\
+                    className=\{textareaClass\}\
+                  />\
+                </div>\
+\
+                <div className="mt-6 overflow-hidden rounded-2xl border border-slate-200">\
+                  <div className="overflow-auto mobile-table-scroll">\
+                    <table className="min-w-[700px] divide-y divide-slate-200 text-sm">\
+                      <thead className="bg-slate-50">\
+                        <tr>\
+                          <th className="px-4 py-3 text-left font-semibold text-slate-600">Menu item</th>\
+                          <th className="px-4 py-3 text-left font-semibold text-slate-600 w-24">Qty</th>\
+                          <th className="px-4 py-3 text-left font-semibold text-slate-600">Price</th>\
+                          <th className="px-4 py-3 text-left font-semibold text-slate-600">Amount</th>\
+                          <th className="px-4 py-3 text-right font-semibold text-slate-600">Action</th>\
+                        </tr>\
+                      </thead>\
+                      <tbody className="divide-y divide-slate-100 bg-white">\
+                        \{resolvedInvoiceLines.map((line) => (\
+                          <tr key=\{line.id\}>\
+                            <td className="px-4 py-3">\
+                              <select\
+                                value=\{line.menuItemId\}\
+                                onChange=\{(event) => updateInvoiceLine(line.id, \{ menuItemId: event.target.value \})\}\
+                                className=\{inputClass\}\
+                              >\
+                                <option value="">Select menu item</option>\
+                                \{menuItems.map((item) => (\
+                                  <option key=\{item.id\} value=\{item.id\}>\
+                                    \{item.name\}\
+                                  </option>\
+                                ))\}\
+                              </select>\
+                            </td>\
+                            <td className="px-4 py-3">\
+                              <input\
+                                type="number"\
+                                min="1"\
+                                step="1"\
+                                value=\{line.quantity\}\
+                                onChange=\{(event) =>\
+                                  updateInvoiceLine(line.id, \{\
+                                    quantity: Math.max(1, Number(event.target.value) || 1),\
+                                  \})\
+                                \}\
+                                className=\{inputClass\}\
+                              />\
+                            </td>\
+                            <td className="px-4 py-3 text-slate-600">\{formatCurrency(line.price)\}</td>\
+                            <td className="px-4 py-3 font-medium text-slate-900">\{formatCurrency(line.lineTotal)\}</td>\
+                            <td className="px-4 py-3 text-right">\
+                              <button\
+                                type="button"\
+                                onClick=\{() => removeInvoiceLine(line.id)\}\
+                                className=\{dangerButtonClass\}\
+                              >\
+                                Remove\
+                              </button>\
+                            </td>\
+                          </tr>\
+                        ))\}\
+                      </tbody>\
+                    </table>\
+                  </div>\
+                </div>\
+\
+                <div className="mt-5 flex flex-wrap gap-3">\
+                  <button type="button" onClick=\{addInvoiceLine\} className=\{secondaryButtonClass\}>\
+                    Add menu line\
+                  </button>\
+                </div>\
+\
+                <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-4">\
+                  <div>\
+                    <label className="mb-2 block text-sm font-medium text-slate-700">Discount</label>\
+                    <input\
+                      type="number"\
+                      min="0"\
+                      step="0.01"\
+                      value=\{invoiceDiscount\}\
+                      onChange=\{(event) => setInvoiceDiscount(event.target.value)\}\
+                      className=\{inputClass\}\
+                    />\
+                  </div>\
+                  <div>\
+                    <label className="mb-2 block text-sm font-medium text-slate-700">Delivery charge</label>\
+                    <input\
+                      type="number"\
+                      min="0"\
+                      step="0.01"\
+                      value=\{invoiceDeliveryCharge\}\
+                      onChange=\{(event) => setInvoiceDeliveryCharge(event.target.value)\}\
+                      className=\{inputClass\}\
+                    />\
+                  </div>\
+                  <div>\
+                    <label className="mb-2 block text-sm font-medium text-slate-700">Subtotal</label>\
+                    <input value=\{formatCurrency(invoiceSubtotal)\} readOnly className=\{`$\{inputClass\} bg-slate-50`\} />\
+                  </div>\
+                  <div>\
+                    <label className="mb-2 block text-sm font-medium text-slate-700">Net payable</label>\
+                    <input value=\{formatCurrency(invoiceTotal)\} readOnly className=\{`$\{inputClass\} bg-slate-50`\} />\
+                  </div>\
+                </div>\
+\
+                <div className="mt-4">\
+                  <label className="mb-2 block text-sm font-medium text-slate-700">Invoice notes</label>\
+                  <textarea\
+                    value=\{invoiceNotes\}\
+                    onChange=\{(event) => setInvoiceNotes(event.target.value)\}\
+                    placeholder="Payment note, delivery instruction, special message"\
+                    className=\{textareaClass\}\
+                  />\
+                </div>\
+\
+                <div className="mt-6 flex flex-wrap gap-3">\
+                  <button type="button" onClick=\{() => persistInvoice(false)\} className=\{primaryButtonClass\}>\
+                    Save invoice\
+                  </button>\
+                  <button type="button" onClick=\{() => persistInvoice(true)\} className=\{secondaryButtonClass\}>\
+                    Save & Send WhatsApp\
+                  </button>\
+                  <button type="button" onClick=\{resetInvoiceDraft\} className=\{secondaryButtonClass\}>\
+                    New invoice\
+                  </button>\
+                </div>\
+              </div>\
+            </div>\
+\
+            <div className="space-y-6 xl:col-span-1">\
+              <div className=\{`$\{panelClass\} print-area`\}>\
+                <div className="no-print mb-4 flex items-center justify-between gap-3">\
+                  <div>\
+                    <h3 className="text-lg font-semibold text-slate-900">\
+                      \{selectedPreviewInvoice ? "Saved invoice preview" : "Live invoice preview"\}\
+                    </h3>\
+                    <p className="mt-1 text-sm text-slate-500">Ready for copy, print or WhatsApp</p>\
+                  </div>\
+                  \{selectedPreviewInvoice ? (\
+                    <button type="button" onClick=\{() => setPreviewInvoiceId("")\} className=\{secondaryButtonClass\}>\
+                      Back to live\
+                    </button>\
+                  ) : null\}\
+                </div>\
+\
+                <div className="rounded-3xl border border-slate-200 bg-white p-5">\
+                  <div className="border-b border-slate-200 pb-4">\
+                    <p className="text-xs font-semibold uppercase tracking-[0.2em] text-slate-500">\{BUSINESS.name\}</p>\
+                    <h4 className="mt-2 text-2xl font-semibold text-slate-900">Customer Invoice</h4>\
+                    <p className="mt-1 text-sm text-slate-500">\{BUSINESS.tagline\}</p>\
+                  </div>\
+\
+                  <div className="mt-4 grid gap-4 sm:grid-cols-2 text-sm">\
+                    <div>\
+                      <p className="font-semibold text-slate-900">Invoice No</p>\
+                      <p className="mt-1 text-slate-600">\{invoicePreview.invoiceNo\}</p>\
+                      <p className="mt-1 text-slate-600">\{formatDateTime(invoicePreview.createdAt)\}</p>\
+                    </div>\
+                    <div>\
+                      <p className="font-semibold text-slate-900">Customer</p>\
+                      <p className="mt-1 text-slate-600">\{invoicePreview.customerName\}</p>\
+                      \{invoicePreview.phone ? <p className="mt-1 text-slate-600">\{invoicePreview.phone\}</p> : null\}\
+                    </div>\
+                  </div>\
+\
+                  \{invoicePreview.address ? (\
+                    <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-600">\
+                      \{invoicePreview.address\}\
+                    </div>\
+                  ) : null\}\
+\
+                  <div className="mt-4 overflow-hidden rounded-2xl border border-slate-200">\
+                    <table className="min-w-full divide-y divide-slate-200 text-sm">\
+                      <thead className="bg-slate-50">\
+                        <tr>\
+                          <th className="px-3 py-3 text-left font-semibold text-slate-600">Item</th>\
+                          <th className="px-3 py-3 text-left font-semibold text-slate-600">Qty</th>\
+                          <th className="px-3 py-3 text-left font-semibold text-slate-600">Rate</th>\
+                          <th className="px-3 py-3 text-right font-semibold text-slate-600">Amount</th>\
+                        </tr>\
+                      </thead>\
+                      <tbody className="divide-y divide-slate-100 bg-white">\
+                        \{invoicePreview.items.length === 0 ? (\
+                          <tr>\
+                            <td colSpan=\{4\} className="px-3 py-6 text-center text-slate-500">\
+                              Add menu items to preview the invoice.\
+                            </td>\
+                          </tr>\
+                        ) : (\
+                          invoicePreview.items.map((item) => (\
+                            <tr key=\{item.id\}>\
+                              <td className="px-3 py-3 text-slate-900">\{item.name\}</td>\
+                              <td className="px-3 py-3 text-slate-600">\{item.quantity\}</td>\
+                              <td className="px-3 py-3 text-slate-600">\{formatCurrency(item.price)\}</td>\
+                              <td className="px-3 py-3 text-right font-medium text-slate-900">\
+                                \{formatCurrency(item.lineTotal)\}\
+                              </td>\
+                            </tr>\
+                          ))\
+                        )\}\
+                      </tbody>\
+                    </table>\
+                  </div>\
+\
+                  <div className="mt-4 space-y-2 rounded-2xl border border-slate-200 bg-slate-50 p-4 text-sm">\
+                    <div className="flex items-center justify-between">\
+                      <span className="text-slate-600">Subtotal</span>\
+                      <span className="font-medium text-slate-900">\{formatCurrency(invoicePreview.subtotal)\}</span>\
+                    </div>\
+                    <div className="flex items-center justify-between">\
+                      <span className="text-slate-600">Discount</span>\
+                      <span className="font-medium text-slate-900">\{formatCurrency(invoicePreview.discount)\}</span>\
+                    </div>\
+                    <div className="flex items-center justify-between">\
+                      <span className="text-slate-600">Delivery charge</span>\
+                      <span className="font-medium text-slate-900">\{formatCurrency(invoicePreview.deliveryCharge)\}</span>\
+                    </div>\
+                    <div className="flex items-center justify-between border-t border-slate-200 pt-3 text-base">\
+                      <span className="font-semibold text-slate-900">Grand total</span>\
+                      <span className="font-semibold text-slate-900">\{formatCurrency(invoicePreview.total)\}</span>\
+                    </div>\
+                  </div>\
+\
+                  <div className="mt-4 text-sm text-slate-600">\
+                    <p><strong>Payment:</strong> \{BUSINESS.paymentModes\}</p>\
+                    <p className="mt-1"><strong>WhatsApp:</strong> \{BUSINESS.whatsapp\}</p>\
+                    <p className="mt-1"><strong>FSSAI:</strong> \{BUSINESS.fssai\}</p>\
+                  </div>\
+                </div>\
+\
+                <div className="no-print mt-4 flex flex-wrap gap-3">\
+                  <button type="button" onClick=\{() => void copyInvoiceText(invoicePreview)\} className=\{secondaryButtonClass\}>\
+                    Copy invoice\
+                  </button>\
+                  <button type="button" onClick=\{() => sendInvoiceToWhatsApp(invoicePreview)\} className=\{secondaryButtonClass\}>\
+                    WhatsApp\
+                  </button>\
+                  <button type="button" onClick=\{() => window.print()\} className=\{secondaryButtonClass\}>\
+                    Print\
+                  </button>\
+                </div>\
+              </div>\
+\
+              <div className=\{`$\{panelClass\} no-print`\}>\
+                <div className="flex items-center justify-between gap-4">\
+                  <div>\
+                    <h3 className="text-lg font-semibold text-slate-900">Saved invoices</h3>\
+                    <p className="mt-1 text-sm text-slate-500">Billing history and quick actions</p>\
+                  </div>\
+                  <span className=\{mutedBadgeClass\}>\{invoices.length\} saved</span>\
+                </div>\
+                <div className="mt-4 space-y-3">\
+                  \{sortedInvoices.length === 0 ? (\
+                    <div className="rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-6 text-sm text-slate-500">\
+                      No saved invoices yet.\
+                    </div>\
+                  ) : (\
+                    sortedInvoices.map((invoice) => (\
+                      <div key=\{invoice.id\} className="rounded-2xl border border-slate-200 bg-slate-50 p-4">\
+                        <div className="flex items-start justify-between gap-4">\
+                          <div>\
+                            <p className="font-semibold text-slate-900">\{invoice.invoiceNo\}</p>\
+                            <p className="text-sm text-slate-500">\{invoice.customerName\}</p>\
+                          </div>\
+                          <p className="font-semibold text-slate-900">\{formatCurrency(invoice.total)\}</p>\
+                        </div>\
+                        <div className="mt-4 flex flex-wrap gap-2">\
+                          <button type="button" onClick=\{() => setPreviewInvoiceId(invoice.id)\} className=\{secondaryButtonClass\}>\
+                            View\
+                          </button>\
+                          <button type="button" onClick=\{() => loadInvoiceToDraft(invoice)\} className=\{secondaryButtonClass\}>\
+                            Reuse\
+                          </button>\
+                          <button type="button" onClick=\{() => void copyInvoiceText(invoice)\} className=\{secondaryButtonClass\}>\
+                            Copy\
+                          </button>\
+                          <button type="button" onClick=\{() => sendInvoiceToWhatsApp(invoice)\} className=\{secondaryButtonClass\}>\
+                            WhatsApp\
+                          </button>\
+                          <button type="button" onClick=\{() => deleteInvoice(invoice.id)\} className=\{dangerButtonClass\}>\
+                            Delete\
+                          </button>\
+                        </div>\
+                      </div>\
+                    ))\
+                  )\}\
+                </div>\
+              </div>\
+            </div>\
+          </section>\
+        ) : null\}\
+\
+        \{tab === "delivery" ? (\
+          <section className="grid gap-6 xl:grid-cols-3">\
+            <div className="space-y-6 xl:col-span-1">\
+              <div className=\{panelClass\}>\
+                <h2 className="text-2xl font-semibold text-slate-900">Manual delivery entry</h2>\
+                <p className="mt-1 text-sm text-slate-500">\
+                  Invoice delivery orders come here automatically. Use this form only for extra manual entries.\
+                </p>\
+                <div className="mt-5 space-y-4">\
+                  <div>\
+                    <label className="mb-2 block text-sm font-medium text-slate-700">Customer name</label>\
+                    <input\
+                      value=\{deliveryForm.customerName\}\
+                      onChange=\{(event) =>\
+                        setDeliveryForm((current) => (\{ ...current, customerName: event.target.value \}))\
+                      \}\
+                      className=\{inputClass\}\
+                    />\
+                  </div>\
+                  <div>\
+                    <label className="mb-2 block text-sm font-medium text-slate-700">Phone</label>\
+                    <input\
+                      value=\{deliveryForm.phone\}\
+                      onChange=\{(event) => setDeliveryForm((current) => (\{ ...current, phone: event.target.value \}))\}\
+                      className=\{inputClass\}\
+                    />\
+                  </div>\
+                  <div>\
+                    <label className="mb-2 block text-sm font-medium text-slate-700">Address</label>\
+                    <textarea\
+                      value=\{deliveryForm.address\}\
+                      onChange=\{(event) => setDeliveryForm((current) => (\{ ...current, address: event.target.value \}))\}\
+                      className=\{textareaClass\}\
+                    />\
+                  </div>\
+                  <div className="grid gap-4 sm:grid-cols-2">\
+                    <div>\
+                      <label className="mb-2 block text-sm font-medium text-slate-700">Amount</label>\
+                      <input\
+                        type="number"\
+                        min="0"\
+                        step="0.01"\
+                        value=\{deliveryForm.amount\}\
+                        onChange=\{(event) => setDeliveryForm((current) => (\{ ...current, amount: event.target.value \}))\}\
+                        className=\{inputClass\}\
+                      />\
+                    </div>\
+                    <div>\
+                      <label className="mb-2 block text-sm font-medium text-slate-700">ETA</label>\
+                      <input\
+                        value=\{deliveryForm.eta\}\
+                        onChange=\{(event) => setDeliveryForm((current) => (\{ ...current, eta: event.target.value \}))\}\
+                        placeholder="Ex: 35 mins"\
+                        className=\{inputClass\}\
+                      />\
+                    </div>\
+                  </div>\
+                  <div>\
+                    <label className="mb-2 block text-sm font-medium text-slate-700">Rider name</label>\
+                    <input\
+                      value=\{deliveryForm.riderName\}\
+                      onChange=\{(event) =>\
+                        setDeliveryForm((current) => (\{ ...current, riderName: event.target.value \}))\
+                      \}\
+                      className=\{inputClass\}\
+                    />\
+                  </div>\
+                  <div>\
+                    <label className="mb-2 block text-sm font-medium text-slate-700">Notes</label>\
+                    <textarea\
+                      value=\{deliveryForm.notes\}\
+                      onChange=\{(event) => setDeliveryForm((current) => (\{ ...current, notes: event.target.value \}))\}\
+                      className=\{textareaClass\}\
+                    />\
+                  </div>\
+                </div>\
+                <div className="mt-5 flex flex-wrap gap-3">\
+                  <button type="button" onClick=\{saveManualDelivery\} className=\{primaryButtonClass\}>\
+                    Add delivery\
+                  </button>\
+                  <button type="button" onClick=\{resetDeliveryForm\} className=\{secondaryButtonClass\}>\
+                    Clear form\
+                  </button>\
+                </div>\
+              </div>\
+            </div>\
+\
+            <div className="xl:col-span-2">\
+              <div className=\{panelClass\}>\
+                <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">\
+                  <div>\
+                    <h2 className="text-2xl font-semibold text-slate-900">Delivery tracker</h2>\
+                    <p className="mt-1 text-sm text-slate-500">\
+                      Invoice data is automatically synced here for delivery orders.\
+                    </p>\
+                  </div>\
+                  <span className=\{mutedBadgeClass\}>\{activeDeliveries\} active orders</span>\
+                </div>\
+\
+                <div className="mt-6 flex gap-4 overflow-x-auto pb-2 xl:grid xl:grid-cols-5 xl:overflow-visible">\
+                  \
+                  \{DELIVERY_STATUSES.map((status) => (\
+                    <div key=\{status\} className="rounded-3xl border border-slate-200 bg-slate-50 p-4">\
+                      <div className="mb-4 flex items-center justify-between gap-3">\
+                        <span className=\{`inline-flex rounded-full border px-3 py-1 text-xs font-medium $\{deliveryStatusClasses[status]\}`\}>\
+                          \{status\}\
+                        </span>\
+                        <span className="text-sm font-semibold text-slate-900">\
+                          \{deliveriesByStatus[status].length\}\
+                        </span>\
+                      </div>\
+\
+                      <div className="space-y-3">\
+                        \{deliveriesByStatus[status].length === 0 ? (\
+                          <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-4 text-sm text-slate-500">\
+                            No orders in this stage.\
+                          </div>\
+                        ) : (\
+                          deliveriesByStatus[status].map((delivery) => (\
+                            <div key=\{delivery.id\} className="rounded-2xl border border-slate-200 bg-white p-4">\
+                              <div className="flex items-start justify-between gap-3">\
+                                <div>\
+                                  <p className="font-semibold text-slate-900">\{delivery.customerName\}</p>\
+                                  <p className="text-sm text-slate-500">\
+                                    \{delivery.invoiceNo ? `Invoice $\{delivery.invoiceNo\}` : "Manual order"\}\
+                                  </p>\
+                                </div>\
+                                <span className="text-sm font-semibold text-slate-900">\
+                                  \{formatCurrency(delivery.amount)\}\
+                                </span>\
+                              </div>\
+\
+                              <div className="mt-3 space-y-2 text-sm text-slate-600">\
+                                \{delivery.phone ? <p>\uc0\u55357 \u56542  \{delivery.phone\}</p> : null\}\
+                                <p>\uc0\u55357 \u56525  \{delivery.address\}</p>\
+                                <p>\uc0\u55356 \u57213 \u65039  \{delivery.itemsSummary\}</p>\
+                                <p>\uc0\u55357 \u56658  \{formatDateTime(delivery.createdAt)\}</p>\
+                              </div>\
+\
+                              <div className="mt-4 space-y-3">\
+                                <input\
+                                  value=\{delivery.riderName\}\
+                                  onChange=\{(event) => updateDelivery(delivery.id, \{ riderName: event.target.value \})\}\
+                                  placeholder="Rider name"\
+                                  className=\{inputClass\}\
+                                />\
+                                <input\
+                                  value=\{delivery.eta\}\
+                                  onChange=\{(event) => updateDelivery(delivery.id, \{ eta: event.target.value \})\}\
+                                  placeholder="ETA"\
+                                  className=\{inputClass\}\
+                                />\
+                                <select\
+                                  value=\{delivery.status\}\
+                                  onChange=\{(event) =>\
+                                    updateDelivery(delivery.id, \{ status: event.target.value as DeliveryStatus \})\
+                                  \}\
+                                  className=\{inputClass\}\
+                                >\
+                                  \{DELIVERY_STATUSES.map((deliveryStatus) => (\
+                                    <option key=\{deliveryStatus\} value=\{deliveryStatus\}>\
+                                      \{deliveryStatus\}\
+                                    </option>\
+                                  ))\}\
+                                </select>\
+                              </div>\
+\
+                              \{delivery.notes ? (\
+                                <div className="mt-4 rounded-2xl border border-slate-200 bg-slate-50 p-3 text-sm leading-6 text-slate-600">\
+                                  \{delivery.notes\}\
+                                </div>\
+                              ) : null\}\
+\
+                              <div className="mt-4 flex flex-wrap gap-2">\
+                                <button type="button" onClick=\{() => moveDeliveryStatus(delivery.id, -1)\} className=\{secondaryButtonClass\}>\
+                                  Previous\
+                                </button>\
+                                <button type="button" onClick=\{() => moveDeliveryStatus(delivery.id, 1)\} className=\{secondaryButtonClass\}>\
+                                  Next\
+                                </button>\
+                                <button type="button" onClick=\{() => deleteDelivery(delivery.id)\} className=\{dangerButtonClass\}>\
+                                  Delete\
+                                </button>\
+                              </div>\
+                            </div>\
+                          ))\
+                        )\}\
+                      </div>\
+                    </div>\
+                  ))\}\
+                </div>\
+              </div>\
+            </div>\
+          </section>\
+        ) : null\}\
+\
+        \{tab === "expenses" ? (\
+          <section className="grid gap-6 xl:grid-cols-3">\
+            <div className="space-y-6 xl:col-span-1">\
+              <div className=\{panelClass\}>\
+                <h2 className="text-2xl font-semibold text-slate-900">Daily expense entry</h2>\
+                <p className="mt-1 text-sm text-slate-500">\
+                  Add your daily kitchen spend like seafood purchase, vegetables, gas or packaging.\
+                </p>\
+                <div className="mt-5 space-y-4">\
+                  <div>\
+                    <label className="mb-2 block text-sm font-medium text-slate-700">Date</label>\
+                    <input\
+                      type="date"\
+                      value=\{expenseForm.date\}\
+                      onChange=\{(event) => setExpenseForm((current) => (\{ ...current, date: event.target.value \}))\}\
+                      className=\{inputClass\}\
+                    />\
+                  </div>\
+                  <div>\
+                    <label className="mb-2 block text-sm font-medium text-slate-700">Category</label>\
+                    <input\
+                      value=\{expenseForm.category\}\
+                      onChange=\{(event) =>\
+                        setExpenseForm((current) => (\{ ...current, category: event.target.value \}))\
+                      \}\
+                      placeholder="Ex: Seafood, Vegetables, Packing"\
+                      className=\{inputClass\}\
+                    />\
+                  </div>\
+                  <div>\
+                    <label className="mb-2 block text-sm font-medium text-slate-700">Amount</label>\
+                    <input\
+                      type="number"\
+                      min="0"\
+                      step="0.01"\
+                      value=\{expenseForm.amount\}\
+                      onChange=\{(event) => setExpenseForm((current) => (\{ ...current, amount: event.target.value \}))\}\
+                      className=\{inputClass\}\
+                    />\
+                  </div>\
+                  <div>\
+                    <label className="mb-2 block text-sm font-medium text-slate-700">Notes</label>\
+                    <textarea\
+                      value=\{expenseForm.notes\}\
+                      onChange=\{(event) => setExpenseForm((current) => (\{ ...current, notes: event.target.value \}))\}\
+                      placeholder="Purchase note or vendor remark"\
+                      className=\{textareaClass\}\
+                    />\
+                  </div>\
+                </div>\
+                <div className="mt-5 flex flex-wrap gap-3">\
+                  <button type="button" onClick=\{handleSaveExpense\} className=\{primaryButtonClass\}>\
+                    \{expenseForm.id ? "Update expense" : "Save expense"\}\
+                  </button>\
+                  <button type="button" onClick=\{resetExpenseForm\} className=\{secondaryButtonClass\}>\
+                    Clear form\
+                  </button>\
+                </div>\
+              </div>\
+            </div>\
+\
+            <div className="space-y-6 xl:col-span-2">\
+              <div className=\{panelClass\}>\
+                <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">\
+                  <div>\
+                    <h2 className="text-2xl font-semibold text-slate-900">Monthly profit summary</h2>\
+                    <p className="mt-1 text-sm text-slate-500">\
+                      Profit = invoice revenue - recorded expenses for the selected month.\
+                    </p>\
+                  </div>\
+                  <input\
+                    type="month"\
+                    value=\{reportMonth\}\
+                    onChange=\{(event) => setReportMonth(event.target.value)\}\
+                    className=\{`$\{inputClass\} max-w-[220px]`\}\
+                  />\
+                </div>\
+                <div className="mt-6 grid gap-4 md:grid-cols-2 xl:grid-cols-4">\
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">\
+                    <p className="text-sm text-slate-500">Orders sold</p>\
+                    <p className="mt-2 text-2xl font-semibold text-slate-900">\{monthInvoices.length\}</p>\
+                  </div>\
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">\
+                    <p className="text-sm text-slate-500">Revenue</p>\
+                    <p className="mt-2 text-2xl font-semibold text-slate-900">\{formatCurrency(monthRevenue)\}</p>\
+                  </div>\
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">\
+                    <p className="text-sm text-slate-500">Expenses</p>\
+                    <p className="mt-2 text-2xl font-semibold text-slate-900">\
+                      \{formatCurrency(monthExpenseTotal)\}\
+                    </p>\
+                  </div>\
+                  <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4">\
+                    <p className="text-sm text-slate-500">Net profit</p>\
+                    <p className=\{`mt-2 text-2xl font-semibold $\{monthProfit >= 0 ? "text-emerald-700" : "text-rose-700"\}`\}>\
+                      \{formatCurrency(monthProfit)\}\
+                    </p>\
+                  </div>\
+                </div>\
+              </div>\
+\
+              <div className=\{panelClass\}>\
+                <h3 className="text-lg font-semibold text-slate-900">Expense table</h3>\
+\
+                \{/* Mobile Card View */\}\
+                <div className="mt-5 space-y-3 sm:hidden">\
+                  \{sortedExpenses.map((expense) => (\
+                    <div key=\{expense.id\} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">\
+                      <div className="flex items-start justify-between">\
+                        <div>\
+                          <p className="text-xs font-medium text-slate-500">\{formatDate(expense.date)\}</p>\
+                          <p className="mt-1 font-semibold text-slate-900">\{expense.category\}</p>\
+                          <p className="text-sm font-semibold text-slate-900">\{formatCurrency(expense.amount)\}</p>\
+                          \{expense.notes && <p className="mt-2 text-sm text-slate-600">\{expense.notes\}</p>\}\
+                        </div>\
+                        <div className="flex flex-col gap-2">\
+                          <button\
+                            type="button"\
+                            onClick=\{() =>\
+                              setExpenseForm(\{\
+                                id: expense.id,\
+                                date: expense.date,\
+                                category: expense.category,\
+                                amount: String(expense.amount),\
+                                notes: expense.notes,\
+                              \})\
+                            \}\
+                            className="rounded-xl bg-slate-100 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-200"\
+                          >\
+                            Edit\
+                          </button>\
+                          <button\
+                            type="button"\
+                            onClick=\{() => handleDeleteExpense(expense.id)\}\
+                            className="rounded-xl bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-700 hover:bg-rose-100"\
+                          >\
+                            Delete\
+                          </button>\
+                        </div>\
+                      </div>\
+                    </div>\
+                  ))\}\
+                </div>\
+\
+                \{/* Desktop Table View */\}\
+                <div className="mt-5 hidden overflow-hidden rounded-2xl border border-slate-200 sm:block">\
+                  <div className="max-h-[620px] overflow-auto mobile-table-scroll">\
+                    <table className="min-w-[760px] divide-y divide-slate-200 text-sm">\
+                      <thead className="sticky top-0 bg-slate-50">\
+                        <tr>\
+                          <th className="px-4 py-3 text-left font-semibold text-slate-600">Date</th>\
+                          <th className="px-4 py-3 text-left font-semibold text-slate-600">Category</th>\
+                          <th className="px-4 py-3 text-left font-semibold text-slate-600">Amount</th>\
+                          <th className="px-4 py-3 text-left font-semibold text-slate-600">Notes</th>\
+                          <th className="px-4 py-3 text-right font-semibold text-slate-600">Actions</th>\
+                        </tr>\
+                      </thead>\
+                      <tbody className="divide-y divide-slate-100 bg-white">\
+                        \{sortedExpenses.map((expense) => (\
+                          <tr key=\{expense.id\}>\
+                            <td className="px-4 py-3 text-slate-600">\{formatDate(expense.date)\}</td>\
+                            <td className="px-4 py-3 font-medium text-slate-900">\{expense.category\}</td>\
+                            <td className="px-4 py-3 text-slate-600">\{formatCurrency(expense.amount)\}</td>\
+                            <td className="px-4 py-3 text-slate-600">\{expense.notes || "-"\}</td>\
+                            <td className="px-4 py-3">\
+                              <div className="flex justify-end gap-2">\
+                                <button\
+                                  type="button"\
+                                  onClick=\{() =>\
+                                    setExpenseForm(\{\
+                                      id: expense.id,\
+                                      date: expense.date,\
+                                      category: expense.category,\
+                                      amount: String(expense.amount),\
+                                      notes: expense.notes,\
+                                    \})\
+                                  \}\
+                                  className=\{secondaryButtonClass\}\
+                                >\
+                                  Edit\
+                                </button>\
+                                <button\
+                                  type="button"\
+                                  onClick=\{() => handleDeleteExpense(expense.id)\}\
+                                  className=\{dangerButtonClass\}\
+                                >\
+                                  Delete\
+                                </button>\
+                              </div>\
+                            </td>\
+                          </tr>\
+                        ))\}\
+                      </tbody>\
+                    </table>\
+                  </div>\
+                </div>\
+              </div>\
+            </div>\
+          </section>\
+        ) : null\}\
+      </div>\
+    </div>\
+  );\
+\}\
+}
